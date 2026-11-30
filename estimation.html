@@ -2370,9 +2370,11 @@ function renderRepeats() {
   const returnChips = latest.map(row => statChip(row.number, usually(row) ? " back" : " repeat",
     `1期內 ${ratePercent(row.within1, row.samples1)}（${row.within1}/${row.samples1}）<br>2期內 ${ratePercent(row.within2, row.samples2)}（${row.within2}/${row.samples2}）`)).join("");
   const overlapText = repeated.length ? `重覆 ${repeated.length} 個` : "沒有重覆號碼";
+  const latestDate = full[0].date;
+  const latestNumbers = ballsOf(full[0]).sort((first, second) => first - second).join(",");
   box.innerHTML = `<div class="small mb-1">跟上期重覆 <span class="text-secondary">今期${overlapText}，歷史平均 ${average.toFixed(1)} 個（${overlaps.length} 段）。綠邊是回頭比例不低於全部號碼平均。這不是下期機率。</span></div>` +
     (overlapChips ? `<div class="due-list mb-2">${overlapChips}</div>` : "") +
-    `<div class="small mb-1">今期號碼回頭 <span class="text-secondary">過去每次出現後，下一期或兩期內再出的比例。</span></div><div class="due-list">${returnChips}</div>`;
+    `<div class="small mb-1">最新一期 ${latestDate} 的 7 個號碼：歷史回頭率 <span class="text-secondary">以下號碼就是 ${latestDate} 已開出的 ${latestNumbers}；不是新候選名單。比例表示每個號碼過去每次出現後，在較新 1 期或 2 期內再開出的次數。</span></div><div class="due-list">${returnChips}</div>`;
 }
 
 function historySummary(number) {
