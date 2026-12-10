@@ -49,6 +49,8 @@ td.outside { background-color: #343a40 !important; color: #adb5bd; }
 main.container-fluid { min-width: 0; overflow-x: clip; }
 .table-responsive { max-width: 100%; contain: paint; }
 .monthly-chart-wrap { position: relative; height: 340px; min-width: 0; }
+.chart-box-sm { position: relative; height: 220px; min-width: 0; }
+.chart-box-md { position: relative; height: 280px; min-width: 0; }
 #monthlyChartModal .modal-header > div, #monthlyChartModal .modal-body { min-width: 0; }
 #monthlyChartModal .modal-title, #monthlyReferenceDetails { overflow-wrap: anywhere; }
 #monthlyChartModal .btn-close, #monthlyWatchlistToggle, #monthly .btn { flex-shrink: 0; }
@@ -102,6 +104,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
         <li class="nav-item"><button type="button" class="nav-link" data-section="windows" onclick="showSection('windows')">區間 × 5 期窗口</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="draws" onclick="showSection('draws')">每期區間分佈</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="shape" onclick="showSection('shape')">每期形態分析</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-section="audit" onclick="showSection('audit')">隨機檢定</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="history" onclick="showSection('history')">所有歷史結果</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="monthly" onclick="showSection('monthly')">每月號碼走勢</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="nextHits" onclick="showSection('nextHits')">下期跟進</button></li>
@@ -205,8 +208,31 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
     </div>
     <div id="shapeStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div id="shapeSummary" class="row g-3 mb-3"></div>
+    <div id="shapeSumChartCard" class="card mb-3 d-none">
+      <div class="card-header py-1 px-2 small fw-bold">正選和值分佈圖（實測柱狀 vs 6/49 理論曲線）</div>
+      <div class="card-body p-2">
+        <div id="shapeSumChartStatus" class="small text-secondary mb-1"></div>
+        <div class="chart-box-md"><canvas id="shapeSumChart" role="img" aria-label="正選和值實測與理論分佈圖"></canvas></div>
+      </div>
+    </div>
     <div class="table-responsive">
       <table id="shapeTable" class="table table-sm table-striped table-bordered align-middle text-center mb-0"></table>
+    </div>
+  </section>
+
+  <section id="audit" class="d-none" data-panel="audit">
+    <h1 class="h5">隨機性檢定與頻率管制圖</h1>
+    <p class="small text-secondary mb-2">對已載入的全部開獎結果執行卡方（χ²）均勻性、形態配適度與序列自相關檢定，並繪製 1–49 總出現次數 ±2σ 管制圖。多項同時檢定時偶有單項 p &lt; 0.05 屬正常隨機波動。</p>
+    <div id="auditStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
+    <div class="table-responsive mb-3">
+      <table id="auditTable" class="table table-sm table-bordered align-middle text-center mb-0"></table>
+    </div>
+    <div class="card">
+      <div class="card-header py-1 px-2 small fw-bold">1–49 總出現次數（正選＋特別號）與 ±2σ 管制帶</div>
+      <div class="card-body p-2">
+        <div id="auditFreqChartStatus" class="small text-secondary mb-1"></div>
+        <div class="chart-box-md"><canvas id="auditFreqChart" role="img" aria-label="1至49總出現次數與正負兩倍標準差管制圖"></canvas></div>
+      </div>
     </div>
   </section>
 
@@ -770,6 +796,9 @@ function showSection(id) {
   const menu = document.getElementById("navMenu");
   if (menu.classList.contains("show")) bootstrap.Collapse.getOrCreateInstance(menu).hide();
   window.scrollTo(0, 0);
+  if (id === "shape") renderShapeSumChart();
+  else if (id === "audit") renderAuditFreqChart();
+  else if (id === "history" && document.getElementById("historyHazardDetails")?.open) renderHazardChart();
 }
 function setSort(value) {
   sortKey = value;
@@ -898,6 +927,7 @@ function render() {
   renderHeat(rows);
   renderBands();
   renderShape();
+  renderAudit();
   renderHistory();
   renderPairs();
   applyCopySelection();
@@ -2481,10 +2511,105 @@ function gapHazardStats(data) {
   });
 }
 
+const chartInstances = {};
+let hazardChartPayload = null;
+let shapeSumChartPayload = null;
+let auditFreqChartPayload = null;
+
+function destroyChartBox(key) {
+  if (chartInstances[key]) {
+    chartInstances[key].destroy();
+    delete chartInstances[key];
+  }
+}
+
+function renderChartBox(key, canvasId, statusId, payload, buildConfig) {
+  const canvas = document.getElementById(canvasId);
+  const statusEl = statusId ? document.getElementById(statusId) : null;
+  if (!canvas) return;
+  if (!payload) {
+    destroyChartBox(key);
+    if (statusEl) statusEl.textContent = "";
+    return;
+  }
+  if (typeof Chart === "undefined") {
+    if (statusEl) statusEl.textContent = "Chart.js 無法載入；下方表格數據仍可使用。";
+    return;
+  }
+  const panel = canvas.closest("[data-panel]");
+  const details = canvas.closest("details");
+  if ((panel && panel.classList.contains("d-none")) || (details && !details.open)) return;
+  if (statusEl) statusEl.textContent = payload.statusText || "";
+  destroyChartBox(key);
+  chartInstances[key] = new Chart(canvas, buildConfig(payload));
+}
+
+function renderHazardChart() {
+  renderChartBox("hazard", "hazardChart", "hazardChartStatus", hazardChartPayload, payload => ({
+    type: "line",
+    data: {
+      labels: payload.labels,
+      datasets: [
+        {
+          label: "實測命中率 (%)",
+          data: payload.rates,
+          borderColor: "#75b798",
+          backgroundColor: "#75b798",
+          borderWidth: 2,
+          pointRadius: 4,
+          spanGaps: true
+        },
+        {
+          label: "隨機基準 (14.29%)",
+          data: payload.labels.map(() => FORECAST_BASE_RATE * 100),
+          borderColor: "#ffc107",
+          borderDash: [5, 5],
+          borderWidth: 1.5,
+          pointRadius: 0
+        },
+        {
+          label: "95% Wilson 上界",
+          data: payload.highs,
+          borderColor: "rgba(173,181,189,0.45)",
+          borderDash: [2, 3],
+          borderWidth: 1,
+          pointRadius: 0,
+          spanGaps: true
+        },
+        {
+          label: "95% Wilson 下界",
+          data: payload.lows,
+          borderColor: "rgba(173,181,189,0.45)",
+          borderDash: [2, 3],
+          borderWidth: 1,
+          pointRadius: 0,
+          spanGaps: true
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: "#dee2e6" } } },
+      scales: {
+        x: { ticks: { color: "#adb5bd" }, grid: { color: "#343a40" } },
+        y: { beginAtZero: true, max: 25, ticks: { color: "#adb5bd", callback: v => `${v}%` }, grid: { color: "#343a40" } }
+      }
+    }
+  }));
+}
+
+document.getElementById("historyHazardDetails")?.addEventListener("toggle", event => {
+  if (event.target.open) renderHazardChart();
+});
+
 function renderGapHazard() {
   const box = document.getElementById("historyHazard");
   if (!box) return;
   if (full.length < 2) {
+    hazardChartPayload = null;
+    destroyChartBox("hazard");
     box.innerHTML = `<div class="small text-secondary">需要最少 2 期已載入結果才能實測遺漏回補率。</div>`;
     return;
   }
@@ -2503,7 +2628,17 @@ function renderGapHazard() {
     return `<tr><th scope="row">${row.label}</th><td>${row.trials.toLocaleString("zh-HK")}</td><td>${row.hits.toLocaleString("zh-HK")}</td><td>${rateText}</td><td class="${diffClass}">${diffText}</td><td>${ciText}</td><td>${zText}</td></tr>`;
   }).join("");
   box.innerHTML = `<div class="small text-secondary mb-2">統計全部已載入歷史中，每個號碼「遺漏 k 期後，緊接下一期開出（計正選＋特別號）」的實測比例；理論隨機基準為 ${(FORECAST_BASE_RATE * 100).toFixed(2)}%。目前遺漏 15+ 期實測 <strong>${coldPct}</strong>（${coldGroup.hits}/${coldGroup.trials}），對比剛出不久（0–4 期）<strong>${freshPct}</strong>（${fresh.hits}/${fresh.trials}）。</div>`
+    + `<div id="hazardChartStatus" class="small text-secondary mb-1"></div>`
+    + `<div class="chart-box-sm mb-2"><canvas id="hazardChart" role="img" aria-label="遺漏回補率實測曲線圖"></canvas></div>`
     + `<div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0"><thead><tr><th scope="col">上次出現後遺漏</th><th scope="col">樣本數</th><th scope="col">下期開出</th><th scope="col">實測命中率</th><th scope="col">相對 14.29%</th><th scope="col">95% Wilson 區間</th><th scope="col">z</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  hazardChartPayload = {
+    labels: rows.map(row => row.label),
+    rates: rows.map(row => row.rate === null ? null : Number((row.rate * 100).toFixed(2))),
+    lows: rows.map(row => row.trials ? Number((row.ciLow * 100).toFixed(2)) : null),
+    highs: rows.map(row => row.trials ? Number((row.ciHigh * 100).toFixed(2)) : null),
+    statusText: ""
+  };
+  renderHazardChart();
 }
 
 function renderHistory() {
@@ -2720,7 +2855,13 @@ function shapeTheories() {
     sumRangeProb(171, 200),
     sumRangeProb(201, maxSum)
   ];
-  cachedShapeTheories = { odd, low, consec, tails, sumBuckets, wave: { R: 17 / 49, B: 17 / 49, G: 15 / 49 } };
+  const sumHistDefs = [{ label: "≤80", min: 21, max: 80 }];
+  for (let start = 81; start <= 201; start += 10) {
+    sumHistDefs.push({ label: `${start}–${start + 9}`, min: start, max: start + 9 });
+  }
+  sumHistDefs.push({ label: "211+", min: 211, max: maxSum });
+  const sumHist = sumHistDefs.map(bin => ({ ...bin, theory: sumRangeProb(bin.min, bin.max) }));
+  cachedShapeTheories = { odd, low, consec, tails, sumBuckets, sumHist, wave: { R: 17 / 49, B: 17 / 49, G: 15 / 49 } };
   return cachedShapeTheories;
 }
 
@@ -2736,7 +2877,9 @@ function mainLineShape(numbers) {
     if (main[index] - main[index - 1] === 1) consec++;
   }
   const over31 = main.filter(number => number > 31).length;
-  return { main, odd, even: 6 - odd, low, high: 6 - low, sum, span, tails, consec, over31 };
+  const mainWaves = { R: 0, B: 0, G: 0 };
+  main.forEach(number => { mainWaves[ballWaveOf(number)]++; });
+  return { main, odd, even: 6 - odd, low, high: 6 - low, sum, span, tails, consec, over31, mainWaves };
 }
 
 function drawShape(result) {
@@ -2757,15 +2900,59 @@ function shapeDistCard(title, rows, totalDraws) {
   return `<div class="col-md-6 col-xl-4"><div class="card h-100"><div class="card-header py-1 px-2 small fw-bold">${title}</div><div class="card-body p-2"><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0"><thead><tr><th scope="col">形態</th><th scope="col">期數</th><th scope="col">實測</th><th scope="col">理論</th><th scope="col">差值</th></tr></thead><tbody>${body}</tbody></table></div></div></div></div>`;
 }
 
+function renderShapeSumChart() {
+  renderChartBox("shapeSum", "shapeSumChart", "shapeSumChartStatus", shapeSumChartPayload, payload => ({
+    type: "bar",
+    data: {
+      labels: payload.labels,
+      datasets: [
+        {
+          label: "實測佔比 (%)",
+          data: payload.obs,
+          backgroundColor: "rgba(110, 168, 254, 0.55)",
+          borderColor: "#6ea8fe",
+          borderWidth: 1,
+          order: 2
+        },
+        {
+          type: "line",
+          label: "6/49 理論曲線 (%)",
+          data: payload.theory,
+          borderColor: "#ffc107",
+          backgroundColor: "#ffc107",
+          borderWidth: 2,
+          pointRadius: 2.5,
+          tension: 0.25,
+          order: 1
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: "#dee2e6" } } },
+      scales: {
+        x: { ticks: { color: "#adb5bd", maxRotation: 45 }, grid: { color: "#343a40" } },
+        y: { beginAtZero: true, ticks: { color: "#adb5bd", callback: v => `${v}%` }, grid: { color: "#343a40" } }
+      }
+    }
+  }));
+}
+
 function renderShape() {
   const status = document.getElementById("shapeStatus");
   const summaryBox = document.getElementById("shapeSummary");
+  const sumChartCard = document.getElementById("shapeSumChartCard");
   const table = document.getElementById("shapeTable");
   if (!status || !summaryBox || !table) return;
   if (!full.length) {
     status.textContent = "尚未讀取結果。";
     summaryBox.innerHTML = "";
     table.innerHTML = "";
+    shapeSumChartPayload = null;
+    if (sumChartCard) sumChartCard.classList.add("d-none");
+    destroyChartBox("shapeSum");
     return;
   }
   const scope = document.getElementById("shapeScope")?.value || "all";
@@ -2778,6 +2965,7 @@ function renderShape() {
   const lowCounts = Array(7).fill(0);
   const tailCounts = Array(7).fill(0);
   const consecCounts = Array(6).fill(0);
+  const digitCounts = Array(10).fill(0);
   const waveTotals = { R: 0, B: 0, G: 0 };
   const sums = [];
   const spans = [];
@@ -2786,6 +2974,7 @@ function renderShape() {
     lowCounts[item.low]++;
     tailCounts[item.tails]++;
     consecCounts[item.consec]++;
+    ballsOf(item.result).forEach(number => { digitCounts[number % 10]++; });
     waveTotals.R += item.waves.R;
     waveTotals.B += item.waves.B;
     waveTotals.G += item.waves.G;
@@ -2853,7 +3042,29 @@ function renderShape() {
     return `<tr><th scope="row">${row.label}</th><td>${row.count}</td><td>${obs.toFixed(1)}%</td><td class="text-secondary">${exp.toFixed(1)}%</td><td class="${Math.abs(diff) >= 2 ? (diff > 0 ? "up" : "down") : "text-secondary"}">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%</td></tr>`;
   }).join("")}</tbody></table></div></div></div></div>`;
 
-  summaryBox.innerHTML = oddCard + lowCard + tailCard + consecCard + sumCard + waveCard;
+  const digitBody = Array.from({ length: 10 }, (_, digit) => {
+    const pool = digit === 0 ? 4 : 5;
+    const p = pool / 49;
+    const exp = waveBalls * p;
+    const obs = digitCounts[digit];
+    const ratio = exp > 0 ? obs / exp : 0;
+    const sd = Math.sqrt(waveBalls * p * (1 - p) * (42 / 48));
+    const z = sd > 0 ? (obs - exp) / sd : 0;
+    const ratioClass = Math.abs(z) >= 1.96 ? (z > 0 ? "up" : "down") : "text-secondary";
+    return `<tr><th scope="row">${digit}尾 <small class="text-secondary">(${pool})</small></th><td>${obs}</td><td class="text-secondary">${exp.toFixed(1)}</td><td class="${ratioClass}">${ratio.toFixed(2)}×</td><td class="${ratioClass}">${formatSignedZ(z)}</td></tr>`;
+  }).join("");
+  const digitCard = `<div class="col-md-12 col-xl-6"><div class="card h-100"><div class="card-header py-1 px-2 small fw-bold">個別尾數 0–9 統計（正選＋特別號；已按號碼數 4／5 校正）</div><div class="card-body p-2"><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0"><thead><tr><th scope="col">尾數 (個數)</th><th scope="col">實測</th><th scope="col">期望</th><th scope="col">倍率</th><th scope="col">z</th></tr></thead><tbody>${digitBody}</tbody></table></div></div></div></div>`;
+
+  summaryBox.innerHTML = oddCard + lowCard + tailCard + consecCard + sumCard + waveCard + digitCard;
+
+  if (sumChartCard) sumChartCard.classList.remove("d-none");
+  shapeSumChartPayload = {
+    labels: theories.sumHist.map(bin => bin.label),
+    obs: theories.sumHist.map(bin => Number((sums.filter(v => v >= bin.min && v <= bin.max).length / total * 100).toFixed(2))),
+    theory: theories.sumHist.map(bin => Number((bin.theory * 100).toFixed(2))),
+    statusText: `${total} 期正選和值分佈（與 6/49 理論曲線對照）`
+  };
+  renderShapeSumChart();
 
   const head = `<thead><tr><th>#</th><th>Date</th><th colspan="6">正選</th><th>特</th><th>奇偶</th><th>大小</th><th>和值</th><th>跨度</th><th>尾數</th><th>連號</th><th>紅/藍/綠</th></tr></thead>`;
   const body = shapes.map((item, index) => {
@@ -2862,6 +3073,282 @@ function renderShape() {
     return `<tr><td>${index}</td><td>${item.result.date}</td>${mainCells}${specCell}<td>${item.odd}:${item.even}</td><td>${item.low}:${item.high}</td><td>${item.sum}</td><td>${item.span}</td><td>${item.tails}</td><td>${item.consec}</td><td>${item.waves.R}/${item.waves.B}/${item.waves.G}</td></tr>`;
   }).join("");
   table.innerHTML = head + `<tbody>${body}</tbody>`;
+}
+
+function logGamma(z) {
+  const coeffs = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.001208650973866179, -0.000005395239384953];
+  let y = z;
+  let tmp = z + 5.5;
+  tmp -= (z + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (let index = 0; index < coeffs.length; index++) ser += coeffs[index] / ++y;
+  return -tmp + Math.log(2.5066282746310005 * ser / z);
+}
+
+function chi2PValue(chi2, df) {
+  if (!(chi2 >= 0) || !(df > 0)) return 1;
+  if (chi2 === 0) return 1;
+  const a = df / 2;
+  const x = chi2 / 2;
+  const logPref = -x + a * Math.log(x) - logGamma(a);
+  if (x < a + 1) {
+    let ap = a;
+    let term = 1 / a;
+    let sum = term;
+    for (let index = 0; index < 200; index++) {
+      ap += 1;
+      term *= x / ap;
+      sum += term;
+      if (Math.abs(term) < Math.abs(sum) * 1e-12) break;
+    }
+    return Math.max(0, Math.min(1, 1 - sum * Math.exp(logPref)));
+  }
+  let b = x + 1 - a;
+  let c = 1 / 1e-30;
+  let d = 1 / b;
+  let h = d;
+  for (let index = 1; index < 200; index++) {
+    const an = -index * (index - a);
+    b += 2;
+    d = an * d + b;
+    if (Math.abs(d) < 1e-30) d = 1e-30;
+    c = b + an / c;
+    if (Math.abs(c) < 1e-30) c = 1e-30;
+    d = 1 / d;
+    const delta = d * c;
+    h *= delta;
+    if (Math.abs(delta - 1) < 1e-12) break;
+  }
+  return Math.max(0, Math.min(1, Math.exp(logPref) * h));
+}
+
+function erfcApprox(x) {
+  const z = Math.abs(x);
+  const t = 1 / (1 + 0.5 * z);
+  const ans = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return x >= 0 ? ans : 2 - ans;
+}
+
+function twoSidedNormalP(z) {
+  return Math.max(0, Math.min(1, erfcApprox(Math.abs(z) / Math.SQRT2)));
+}
+
+function renderAuditFreqChart() {
+  renderChartBox("auditFreq", "auditFreqChart", "auditFreqChartStatus", auditFreqChartPayload, payload => ({
+    type: "bar",
+    data: {
+      labels: payload.labels,
+      datasets: [
+        {
+          label: "總出現次數",
+          data: payload.counts,
+          backgroundColor: payload.counts.map(c => (c < payload.low2 || c > payload.high2) ? "rgba(234, 134, 143, 0.85)" : "rgba(110, 168, 254, 0.65)"),
+          borderColor: payload.counts.map(c => (c < payload.low2 || c > payload.high2) ? "#ea868f" : "#6ea8fe"),
+          borderWidth: 1,
+          order: 3
+        },
+        {
+          type: "line",
+          label: `理論期望 (${payload.exp.toFixed(1)})`,
+          data: payload.labels.map(() => payload.exp),
+          borderColor: "#ffc107",
+          borderDash: [5, 5],
+          borderWidth: 1.5,
+          pointRadius: 0,
+          order: 1
+        },
+        {
+          type: "line",
+          label: `+2σ (${payload.high2.toFixed(1)})`,
+          data: payload.labels.map(() => payload.high2),
+          borderColor: "rgba(234, 134, 143, 0.7)",
+          borderDash: [3, 3],
+          borderWidth: 1,
+          pointRadius: 0,
+          order: 2
+        },
+        {
+          type: "line",
+          label: `-2σ (${payload.low2.toFixed(1)})`,
+          data: payload.labels.map(() => payload.low2),
+          borderColor: "rgba(234, 134, 143, 0.7)",
+          borderDash: [3, 3],
+          borderWidth: 1,
+          pointRadius: 0,
+          order: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: "#dee2e6" } } },
+      scales: {
+        x: { ticks: { color: "#adb5bd", autoSkip: false, font: { size: 10 } }, grid: { color: "#343a40" } },
+        y: { beginAtZero: true, ticks: { color: "#adb5bd" }, grid: { color: "#343a40" } }
+      }
+    }
+  }));
+}
+
+function renderAudit() {
+  const statusBox = document.getElementById("auditStatus");
+  const table = document.getElementById("auditTable");
+  if (!statusBox || !table) return;
+  if (full.length < 5) {
+    statusBox.textContent = full.length ? `需要最少 5 期結果進行隨機檢定；目前 ${full.length} 期。` : "尚未讀取結果。";
+    table.innerHTML = "";
+    auditFreqChartPayload = null;
+    destroyChartBox("auditFreq");
+    return;
+  }
+
+  const N = full.length;
+  const chrono = [...full].reverse();
+  const theories = shapeTheories();
+  const allCounts = Array(50).fill(0);
+  const specCounts = Array(50).fill(0);
+  const waveCounts = { R: 0, B: 0, G: 0 };
+  const oddCounts = Array(7).fill(0);
+  const lowCounts = Array(7).fill(0);
+  const sums = [];
+
+  chrono.forEach(result => {
+    ballsOf(result).forEach(number => {
+      allCounts[number]++;
+      waveCounts[ballWaveOf(number)]++;
+    });
+    specCounts[result.special]++;
+    const shape = mainLineShape(result.numbers);
+    oddCounts[shape.odd]++;
+    lowCounts[shape.low]++;
+    sums.push(shape.sum);
+  });
+
+  const expAll = N * 7 / 49;
+  const sdAll = Math.sqrt(N * (7 / 49) * (42 / 49));
+  const low2 = expAll - 2 * sdAll;
+  const high2 = expAll + 2 * sdAll;
+  const outside2 = [];
+  let chi2All = 0;
+  for (let number = 1; number <= 49; number++) {
+    chi2All += (allCounts[number] - expAll) ** 2 / expAll;
+    if (allCounts[number] < low2 || allCounts[number] > high2) outside2.push(`${number}(${allCounts[number]})`);
+  }
+  chi2All *= 48 / 42;
+  const pAll = chi2PValue(chi2All, 48);
+
+  const expSpec = N / 49;
+  let chi2Spec = 0;
+  let minSpec = Infinity;
+  let maxSpec = -Infinity;
+  for (let number = 1; number <= 49; number++) {
+    chi2Spec += (specCounts[number] - expSpec) ** 2 / expSpec;
+    if (specCounts[number] < minSpec) minSpec = specCounts[number];
+    if (specCounts[number] > maxSpec) maxSpec = specCounts[number];
+  }
+  const pSpec = chi2PValue(chi2Spec, 48);
+
+  const waveTotal = N * 7;
+  const chi2Wave = (["R", "B", "G"].reduce((acc, k) => {
+    const exp = waveTotal * theories.wave[k];
+    return acc + (waveCounts[k] - exp) ** 2 / exp;
+  }, 0)) * (48 / 42);
+  const pWave = chi2PValue(chi2Wave, 2);
+
+  const groupedShapeChi2 = (counts, theoryArr) => {
+    const obsGroups = [counts[0] + counts[1], counts[2], counts[3], counts[4], counts[5] + counts[6]];
+    const expGroups = [
+      (theoryArr[0] + theoryArr[1]) * N,
+      theoryArr[2] * N,
+      theoryArr[3] * N,
+      theoryArr[4] * N,
+      (theoryArr[5] + theoryArr[6]) * N
+    ];
+    const chi2 = obsGroups.reduce((acc, obs, idx) => acc + (obs - expGroups[idx]) ** 2 / expGroups[idx], 0);
+    return { chi2, df: 4, p: chi2PValue(chi2, 4) };
+  };
+  const oddTest = groupedShapeChi2(oddCounts, theories.odd);
+  const lowTest = groupedShapeChi2(lowCounts, theories.low);
+
+  const sumMean = sums.reduce((acc, v) => acc + v, 0) / N;
+  let num = 0;
+  let den = 0;
+  for (let idx = 0; idx < N; idx++) {
+    const d = sums[idx] - sumMean;
+    den += d * d;
+    if (idx > 0) num += d * (sums[idx - 1] - sumMean);
+  }
+  const r1 = den > 0 ? num / den : 0;
+  const zAuto = r1 * Math.sqrt(N - 1);
+  const pAuto = twoSidedNormalP(zAuto);
+
+  let repeatSum = 0;
+  for (let idx = 1; idx < N; idx++) {
+    const prev = new Set(ballsOf(chrono[idx - 1]));
+    repeatSum += ballsOf(chrono[idx]).filter(ball => prev.has(ball)).length;
+  }
+  const meanRepeat = repeatSum / (N - 1);
+
+  const tests = [
+    {
+      name: "1–49 總出現均勻性（7球）",
+      stat: `χ² = ${chi2All.toFixed(2)} (df=48)`,
+      p: pAll,
+      note: `期望 ${expAll.toFixed(1)} 次，±2σ [${low2.toFixed(1)}, ${high2.toFixed(1)}]；區間外 ${outside2.length}/49 個${outside2.length ? `：${outside2.join("、")}` : ""}（理論約 2.2 個）`
+    },
+    {
+      name: "特別號均勻性（單獨 1 球）",
+      stat: `χ² = ${chi2Spec.toFixed(2)} (df=48)`,
+      p: pSpec,
+      note: `期望 ${expSpec.toFixed(2)} 次；實測最少 ${minSpec} 次、最多 ${maxSpec} 次`
+    },
+    {
+      name: "紅／藍／綠波（7球）",
+      stat: `χ² = ${chi2Wave.toFixed(2)} (df=2)`,
+      p: pWave,
+      note: `實測 ${(waveCounts.R / waveTotal * 100).toFixed(1)}% / ${(waveCounts.B / waveTotal * 100).toFixed(1)}% / ${(waveCounts.G / waveTotal * 100).toFixed(1)}%（理論 34.7% / 34.7% / 30.6%）`
+    },
+    {
+      name: "奇偶比配適度（正選 6 個）",
+      stat: `χ² = ${oddTest.chi2.toFixed(2)} (df=4)`,
+      p: oddTest.p,
+      note: "分組比較 ≤1奇、2奇、3奇、4奇、≥5奇 與 6/49 理論比例"
+    },
+    {
+      name: "大小比配適度（1–24／25–49）",
+      stat: `χ² = ${lowTest.chi2.toFixed(2)} (df=4)`,
+      p: lowTest.p,
+      note: "分組比較 ≤1小、2小、3小、4小、≥5小 與 6/49 理論比例"
+    },
+    {
+      name: "和值序列自相關（lag-1）",
+      stat: `r = ${r1 >= 0 ? "+" : ""}${r1.toFixed(3)} (z=${formatSignedZ(zAuto)})`,
+      p: pAuto,
+      note: `相鄰兩期（7球）平均重覆 ${meanRepeat.toFixed(3)} 個（理論 1.000）`
+    }
+  ];
+
+  const passCount = tests.filter(test => test.p >= 0.05).length;
+  statusBox.textContent = `已檢定 ${N} 期：${passCount}/${tests.length} 項指標符合隨機期望（p ≥ 0.05）。${passCount === tests.length ? "整體未見系統性偏差。" : "個別項目 p < 0.05 可能是多項檢定下的正常波動，可持續觀察新期數變化。"}`;
+
+  const head = `<thead><tr><th scope="col">檢定項目</th><th scope="col">統計量</th><th scope="col">p 值</th><th scope="col">結論</th><th scope="col" class="text-start">說明</th></tr></thead>`;
+  const body = tests.map(test => {
+    const verdict = test.p < 0.01 ? ["顯著偏離 (p&lt;0.01)", "down"] : test.p < 0.05 ? ["輕微波動 (p&lt;0.05)", "text-warning"] : ["符合隨機", "up"];
+    return `<tr><th scope="row">${test.name}</th><td>${test.stat}</td><td>${test.p.toFixed(4)}</td><td class="${verdict[1]}">${verdict[0]}</td><td class="text-start small text-secondary">${test.note}</td></tr>`;
+  }).join("");
+  table.innerHTML = head + `<tbody>${body}</tbody>`;
+
+  auditFreqChartPayload = {
+    labels: Array.from({ length: 49 }, (_, i) => String(i + 1)),
+    counts: Array.from({ length: 49 }, (_, i) => allCounts[i + 1]),
+    exp: expAll,
+    low2,
+    high2,
+    statusText: `全部 ${N} 期（${chrono[0].date} 至 ${chrono[N - 1].date}）：紅柱代表落在 ±2σ [${low2.toFixed(1)}, ${high2.toFixed(1)}] 以外`
+  };
+  renderAuditFreqChart();
 }
 
 const TICKET_TOOL_STATE = {
@@ -3042,7 +3529,7 @@ function matchesTicketFilter(shape, filter) {
 }
 
 function ticketShapeLabel(shape) {
-  return `${shape.odd}奇${shape.even}偶 · ${shape.low}小${shape.high}大 · 和${shape.sum} · ${shape.tails}尾 · ${shape.consec}連 · >31:${shape.over31}`;
+  return `${shape.odd}奇${shape.even}偶 · ${shape.low}小${shape.high}大 · 和${shape.sum} · ${shape.tails}尾 · ${shape.consec}連 · >31:${shape.over31} · 紅${shape.mainWaves.R}/藍${shape.mainWaves.B}/綠${shape.mainWaves.G}`;
 }
 
 function clearTicketTool(tool, statusText = "") {
@@ -3088,7 +3575,8 @@ function refreshTicketToolOutput(tool) {
     ? ""
     : kept.map(item => {
       const roleText = item.role ? ` · ${item.role}` : "";
-      return `<div class="mb-2"><div class="small text-secondary">第${item.index + 1}注${roleText} <span class="ms-1">(${ticketShapeLabel(item.shape)})</span></div><div class="d-flex flex-wrap gap-1">${item.line.map(number => numCell(number, true)).join("")}</div></div>`;
+      const ballsHtml = item.line.map(number => `<span class="d-inline-flex align-items-center me-1"><span class="ball-wave ball-wave-${ballWaveOf(number)}"></span>${numCell(number, true)}</span>`).join("");
+      return `<div class="mb-2"><div class="small text-secondary">第${item.index + 1}注${roleText} <span class="ms-1">(${ticketShapeLabel(item.shape)})</span></div><div class="d-flex flex-wrap gap-1">${ballsHtml}</div></div>`;
     }).join("");
   const coveredCount = new Set(state.lines.flat()).size;
   const filterNote = filter.active
