@@ -16,7 +16,7 @@ body.copy-selecting #heatTable { user-select: none; }
 #heatTable tr.selected-row > td:last-child, #historyTable tr.selected-row > td:last-child { border-right: 2px solid #ffc107; }
 .numbtn.filter-hit { box-shadow: inset 0 0 0 2px #0d6efd; }
 .numbtn.filter-hit:not(.picked) { background: #cfe2ff; color: #212529; }
-#historyTable .numbtn { display: block; width: 100%; min-height: 1.75rem; border-radius: 4px; }
+#historyTable .numbtn { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 1.75rem; border-radius: 4px; }
 #historyTable tr.selected-row .numbtn:not(.picked):not(.filter-hit) { opacity: 0.45; }
 .history-toolbar { position: sticky; top: 56px; z-index: 3; background: var(--bs-body-bg); }
 #historyTable thead th { position: sticky; top: 0; z-index: 2; background-color: var(--bs-body-bg); }
@@ -74,7 +74,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
 #nextHits .next-hits-sources,
 #nMinusOneHits .next-hits-sources { white-space: normal; min-width: 12rem; }
 #historyHazardDetails > summary { cursor: pointer; }
-.ball-wave { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; vertical-align: middle; margin-right: 0.2rem; }
+.ball-wave { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; vertical-align: middle; margin-right: 0.2rem; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); flex-shrink: 0; }
 .ball-wave-R { background-color: #ea868f; }
 .ball-wave-B { background-color: #6ea8fe; }
 .ball-wave-G { background-color: #75b798; }
@@ -534,6 +534,16 @@ const BANDS = [
   { label: "31–40", min: 31, max: 40 },
   { label: "41–49", min: 41, max: 49 }
 ];
+const BALL_WAVE_GROUPS = {
+  R: new Set([1, 2, 7, 8, 12, 13, 18, 19, 23, 24, 29, 30, 34, 35, 40, 45, 46]),
+  B: new Set([3, 4, 9, 10, 14, 15, 20, 25, 26, 31, 32, 36, 37, 41, 42, 47, 48]),
+  G: new Set([5, 6, 11, 16, 17, 21, 22, 27, 28, 33, 38, 39, 43, 44, 49])
+};
+function ballWaveOf(number) {
+  if (BALL_WAVE_GROUPS.R.has(number)) return "R";
+  if (BALL_WAVE_GROUPS.B.has(number)) return "B";
+  return "G";
+}
 const MONTHLY_LEVEL_CUT = 0.7;
 const MONTHLY_LEVEL_LABELS = ["低", "中", "高"];
 const FORECAST_BASE_RATE = 7 / 49;
@@ -651,10 +661,13 @@ function verdictFor(row) {
   if (row.tags.includes("冷但回升")) return "冷但回升";
   return [row.standard, ...row.tags].join("、");
 }
-function numCell(number, withPopover = false) {
+function waveDot(number) {
+  return `<span class="ball-wave ball-wave-${ballWaveOf(number)}" aria-hidden="true"></span>`;
+}
+function numCell(number, withPopover = false, withWave = false) {
   const picked = number === selected ? " picked" : "";
   const popoverAction = withPopover ? `; showNumberPopover(this, ${number})` : "";
-  return `<button class="numbtn${picked}" data-number="${number}" aria-pressed="${number === selected}" onclick="pick(${number})${popoverAction}">${number}</button>`;
+  return `<button class="numbtn${picked}" data-number="${number}" aria-pressed="${number === selected}" onclick="pick(${number})${popoverAction}">${withWave ? waveDot(number) : ""}${number}</button>`;
 }
 function applySelection() {
   document.querySelectorAll(".numbtn[data-number], .due-chip[data-number]").forEach(button => {
@@ -1358,7 +1371,7 @@ function monthlyCompanionHtml(stats, number, limit = 3) {
     const ratePct = total ? (partner.count / total * 100).toFixed(1) : "0.0";
     const title = `號碼 ${number} 出現的${total}期中，與${partner.number}同出${partner.count}次（${ratePct}%；條件期望${expected.toFixed(1)}次，z=${formatSignedZ(z)}）；僅已載入歷史`;
     const zTag = limit > 3 && z >= 2 ? ` <span class="up">z${formatSignedZ(z)}</span>` : "";
-    return `<span class="d-inline-block me-2 text-white"><button type="button" class="numbtn" title="${title}" aria-label="查看號碼 ${partner.number} 每月走勢，與${number}同出${partner.count}次" onclick="event.stopPropagation();highlightMonthlyRow(${partner.number});openMonthlyChart(${partner.number})">${partner.number}</button><small>（${partner.count}次${zTag}）</small></span>`;
+    return `<span class="d-inline-block me-2 text-white"><button type="button" class="numbtn" title="${title}" aria-label="查看號碼 ${partner.number} 每月走勢，與${number}同出${partner.count}次" onclick="event.stopPropagation();highlightMonthlyRow(${partner.number});openMonthlyChart(${partner.number})">${waveDot(partner.number)}${partner.number}</button><small>（${partner.count}次${zTag}）</small></span>`;
   }).join("");
 }
 
@@ -1403,7 +1416,7 @@ function renderMonthly() {
         const timing = monthlyTimingSummary(monthlyExtras, number);
         const saved = monthlyWatchlist.has(number);
         const watchLabel = `${saved ? "移除" : "加入"}號碼 ${number} ${saved ? "從" : "至"} watchlist`;
-        const html = `<tr data-monthly-number="${number}" tabindex="0" aria-selected="${monthlyHighlighted === number}" class="${monthlyHighlighted === number ? "monthly-highlight" : ""}${saved ? " monthly-watched" : ""}" onclick="toggleMonthlyRow(${number})" onkeydown="if(event.target === this && (event.key === 'Enter' || event.key === ' ')){event.preventDefault();toggleMonthlyRow(${number});}"><th scope="row"><button type="button" class="numbtn" aria-label="號碼 ${number} 每月走勢" aria-haspopup="dialog" onclick="event.stopPropagation();highlightMonthlyRow(${number});openMonthlyChart(${number})">${number}</button></th>${visibleMonths.map(month => `<td>${month.counts[number]}</td>`).join("")}<td class="monthly-total${total >= 18 ? " up" : ""}">${total}</td><td class="monthly-timing" title="${timing.detail}">${timing.text}</td><td class="monthly-companions">${monthlyCompanionHtml(monthlyExtras, number)}</td><td class="monthly-recent ${recent.className}" title="${recent.detail}">${recent.text}</td><td class="text-info">${estimate}</td><td class="monthly-pattern monthly-forecast">${monthlyForecastCell(forecast)}</td><td><button type="button" class="numbtn monthly-watch-toggle${saved ? " text-warning" : ""}" data-watch-number="${number}" aria-pressed="${saved}" aria-label="${watchLabel}" title="${watchLabel}" onclick="event.stopPropagation();toggleMonthlyWatchlist(${number})">${saved ? "−" : "+"}</button></td></tr>`;
+        const html = `<tr data-monthly-number="${number}" tabindex="0" aria-selected="${monthlyHighlighted === number}" class="${monthlyHighlighted === number ? "monthly-highlight" : ""}${saved ? " monthly-watched" : ""}" onclick="toggleMonthlyRow(${number})" onkeydown="if(event.target === this && (event.key === 'Enter' || event.key === ' ')){event.preventDefault();toggleMonthlyRow(${number});}"><th scope="row"><button type="button" class="numbtn" aria-label="號碼 ${number} 每月走勢" aria-haspopup="dialog" onclick="event.stopPropagation();highlightMonthlyRow(${number});openMonthlyChart(${number})">${waveDot(number)}${number}</button></th>${visibleMonths.map(month => `<td>${month.counts[number]}</td>`).join("")}<td class="monthly-total${total >= 18 ? " up" : ""}">${total}</td><td class="monthly-timing" title="${timing.detail}">${timing.text}</td><td class="monthly-companions">${monthlyCompanionHtml(monthlyExtras, number)}</td><td class="monthly-recent ${recent.className}" title="${recent.detail}">${recent.text}</td><td class="text-info">${estimate}</td><td class="monthly-pattern monthly-forecast">${monthlyForecastCell(forecast)}</td><td><button type="button" class="numbtn monthly-watch-toggle${saved ? " text-warning" : ""}" data-watch-number="${number}" aria-pressed="${saved}" aria-label="${watchLabel}" title="${watchLabel}" onclick="event.stopPropagation();toggleMonthlyWatchlist(${number})">${saved ? "−" : "+"}</button></td></tr>`;
         return { number, forecast, html };
       });
       monthlyTableFoot = `<tfoot><tr><th scope="row">合計</th>${visibleMonths.map(month => `<td>${month.draws * 7}</td>`).join("")}<td>${full.length * 7}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td></td></tr></tfoot>`;
@@ -1550,7 +1563,7 @@ function syncMonthlyWatchlistButton() {
 
 function renderMonthlyWatchlist() {
   const numbers = sortedMonthlyWatchlist();
-  document.getElementById("monthlyWatchlistNumbers").innerHTML = numbers.map(number => `<button type="button" class="btn btn-sm btn-outline-warning" onclick="removeMonthlyWatchNumber(${number})" title="移除號碼 ${number}" aria-label="從 watchlist 移除號碼 ${number}">${number} <span aria-hidden="true">×</span></button>`).join("");
+  document.getElementById("monthlyWatchlistNumbers").innerHTML = numbers.map(number => `<button type="button" class="btn btn-sm btn-outline-warning" onclick="removeMonthlyWatchNumber(${number})" title="移除號碼 ${number}" aria-label="從 watchlist 移除號碼 ${number}">${waveDot(number)}${number} <span aria-hidden="true">×</span></button>`).join("");
   document.getElementById("monthlyWatchlistText").value = numbers.join(",");
   document.getElementById("monthlyWatchlistCount").textContent = `${numbers.length}個號碼`;
   document.getElementById("monthlyWatchlistCopy").disabled = !numbers.length || monthlyWatchlistCopying;
@@ -1905,7 +1918,7 @@ function renderFollowupHitsGrid(trigger, thresholdValid, threshold, lag) {
       const title = stat.samples
         ? `號碼 ${trigger.number} 出現的 ${stat.samples} 期中，${followLabel}開出 ${number}：${stat.hits}/${stat.samples} 次（${pctText}；95%區間 ${(stat.ciLow * 100).toFixed(1)}–${(stat.ciHigh * 100).toFixed(1)}%，z=${formatSignedZ(stat.z)}）；基準14.3%`
         : `號碼 ${trigger.number} 在較早歷史未出現`;
-      return `<th scope="row">${numCell(number, true)}</th><td class="${match ? "next-hit-match" : ""}" title="${title}">${pctText}${sigMark} <small class="${match ? "" : "text-secondary"}">(${stat.hits})</small></td>`;
+      return `<th scope="row">${numCell(number, true, true)}</th><td class="${match ? "next-hit-match" : ""}" title="${title}">${pctText}${sigMark} <small class="${match ? "" : "text-secondary"}">(${stat.hits})</small></td>`;
     }).join("");
     return `<tr>${cells}</tr>`;
   }).join("");
@@ -1950,7 +1963,7 @@ function renderFollowupHits(mode) {
   const parsed = parseFollowupThreshold(mode);
   const threshold = parsed.valid ? parsed.value : null;
   const chips = summary.triggers.map(trigger =>
-    `<span class="badge text-bg-dark border border-secondary px-2 py-1">${numCell(trigger.number, true)}<small class="text-secondary ms-1">${trigger.role}</small></span>`
+    `<span class="badge text-bg-dark border border-secondary px-2 py-1">${numCell(trigger.number, true, true)}<small class="text-secondary ms-1">${trigger.role}</small></span>`
   ).join("");
   latestBox.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-2">${config.latestHeaderHtml(summary, chips)}</div>`;
 
@@ -2019,7 +2032,7 @@ function renderFollowupHits(mode) {
         const unionTitle = `去重聯合命中率（任一觸發號碼出現後的跟進期）；合併未去重率為 ${item.pooledPct === null ? "—" : `${item.pooledPct.toFixed(1)}% (${item.totalHits}/${item.totalSamples})`}`;
         const zText = item.maxZ === null ? "—" : formatSignedZ(item.maxZ);
         const zClass = item.maxZ !== null && item.maxZ >= 1.96 ? "up" : "text-secondary";
-        return `<tr><td>${numCell(item.number, true)}</td><td class="up">${item.matched.length} / ${usableTriggers}</td><td title="${unionTitle}">${unionText}</td><td class="${zClass}">${zText}</td><td class="text-start next-hits-sources">${sources}</td></tr>`;
+        return `<tr><td>${numCell(item.number, true, true)}</td><td class="up">${item.matched.length} / ${usableTriggers}</td><td title="${unionTitle}">${unionText}</td><td class="${zClass}">${zText}</td><td class="text-start next-hits-sources">${sources}</td></tr>`;
       }).join("")
       : `<tr><td colspan="5" class="text-secondary">沒有號碼達到 ≥ ${parsed.label}%。</td></tr>`;
     combinedHtml = `<h2 class="h6 mb-2">${config.combinedTitle(parsed.label)}</h2><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0 next-hits-summary"><thead><tr><th scope="col">號碼</th><th scope="col">達標來源數</th><th scope="col" title="歷史至少出現其中一個觸發號碼的期數中，跟進期開出此號碼的去重比例">${config.combinedRateHeader}（去重）</th><th scope="col" title="相對 14.3% 基準的單源最高標準分；z≥1.96 標示為較顯著，但多組比較仍會有隨機假陽性">最高 z</th><th scope="col" class="text-start">達標來源明細</th></tr></thead><tbody>${combinedBody}</tbody></table></div>`;
@@ -2037,12 +2050,12 @@ function renderFollowupHits(mode) {
       : !parsed.valid
         ? `<span class="text-secondary">請輸入有效百分比門檻以高亮達標號碼。</span>`
         : matched.length
-          ? matched.map(row => `<span class="badge text-bg-dark border ${row.z >= 1.96 ? "border-warning" : "border-success"} me-1 mb-1">${numCell(row.number, true)} <span class="up">${row.pct.toFixed(1)}%</span> <small class="text-secondary">(${row.hits}/${row.samples}${row.z >= 1.96 ? `, z${formatSignedZ(row.z)}` : ""})</small></span>`).join("")
+          ? matched.map(row => `<span class="badge text-bg-dark border ${row.z >= 1.96 ? "border-warning" : "border-success"} me-1 mb-1">${numCell(row.number, true, true)} <span class="up">${row.pct.toFixed(1)}%</span> <small class="text-secondary">(${row.hits}/${row.samples}${row.z >= 1.96 ? `, z${formatSignedZ(row.z)}` : ""})</small></span>`).join("")
           : `<span class="text-secondary">沒有號碼達到 ≥ ${parsed.label}%。</span>`;
     const copyTriggerBtn = parsed.valid && matched.length
       ? `<button type="button" class="btn btn-sm btn-outline-light" onclick="copyFollowupTrigger('${mode}', ${trigger.number})">複製此組 (${matched.length})</button>`
       : "";
-    return `<div class="card mb-3"><div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2"><div><strong>號碼 ${trigger.number}（${trigger.role}）</strong><span class="small text-secondary ms-2">${config.sampleLabel(trigger.samples)}${parsed.valid ? ` · ≥ ${parsed.label}% 共 ${matched.length} 個` : ""}</span></div>${copyTriggerBtn}</div><div class="card-body"><div class="mb-2 d-flex flex-wrap align-items-center gap-1">${matchedSummary}</div>${renderFollowupHitsGrid(trigger, parsed.valid, threshold, config.lag)}</div></div>`;
+    return `<div class="card mb-3"><div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2"><div><strong>${waveDot(trigger.number)}號碼 ${trigger.number}（${trigger.role}）</strong><span class="small text-secondary ms-2">${config.sampleLabel(trigger.samples)}${parsed.valid ? ` · ≥ ${parsed.label}% 共 ${matched.length} 個` : ""}</span></div>${copyTriggerBtn}</div><div class="card-body"><div class="mb-2 d-flex flex-wrap align-items-center gap-1">${matchedSummary}</div>${renderFollowupHitsGrid(trigger, parsed.valid, threshold, config.lag)}</div></div>`;
   }).join("");
 }
 
@@ -2381,7 +2394,7 @@ function dueNumbers() {
 function statChip(number, extraClass, detail) {
   const picked = number === selected ? " picked" : "";
   return `<button type="button" class="due-chip${extraClass}${picked}" data-number="${number}" aria-pressed="${number === selected}" onclick="pick(${number}); showNumberPopover(this, ${number})">` +
-    `<span class="due-num">${number}</span><small>${detail}</small></button>`;
+    `<span class="due-num">${waveDot(number)}${number}</span><small>${detail}</small></button>`;
 }
 function renderDueNumbers() {
   const box = document.getElementById("historyDue");
@@ -2688,7 +2701,7 @@ function renderHistory() {
 
 function historyNumberCell(number, filter) {
   if (number == null) return "<td></td>";
-  const html = numCell(number, true);
+  const html = numCell(number, true, true);
   const marked = filter.state === "number" && number === filter.number
     ? html.replace('class="numbtn', 'class="numbtn filter-hit')
     : html;
@@ -2798,18 +2811,7 @@ function renderBands() {
   document.getElementById("bandTable").innerHTML = head + `<tbody>${body}</tbody>`;
 }
 
-const BALL_WAVE_GROUPS = {
-  R: new Set([1, 2, 7, 8, 12, 13, 18, 19, 23, 24, 29, 30, 34, 35, 40, 45, 46]),
-  B: new Set([3, 4, 9, 10, 14, 15, 20, 25, 26, 31, 32, 36, 37, 41, 42, 47, 48]),
-  G: new Set([5, 6, 11, 16, 17, 21, 22, 27, 28, 33, 38, 39, 43, 44, 49])
-};
 let cachedShapeTheories = null;
-
-function ballWaveOf(number) {
-  if (BALL_WAVE_GROUPS.R.has(number)) return "R";
-  if (BALL_WAVE_GROUPS.B.has(number)) return "B";
-  return "G";
-}
 
 function shapeTheories() {
   if (cachedShapeTheories) return cachedShapeTheories;
