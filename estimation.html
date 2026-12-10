@@ -299,6 +299,11 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
       <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('next', '14.3')">基準 14.3%</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('next', '20')">重設 20%</button>
       <button id="nextHitsCopy" type="button" class="btn btn-sm btn-outline-light" onclick="copyFollowupNumbers('next')" disabled>複製綜合達標號碼</button>
+      <div>
+        <label for="nextHitsZThreshold" class="form-label small mb-1">最高 z &gt;</label>
+        <input id="nextHitsZThreshold" class="form-control form-control-sm" style="max-width: 6rem" type="text" inputmode="decimal" value="1.96" placeholder="1.96" oninput="renderFollowupHits('next')">
+      </div>
+      <button id="nextHitsCopyZ" type="button" class="btn btn-sm btn-outline-warning" onclick="copyFollowupZNumbers('next')" disabled>複製最高 z 達標</button>
     </div>
     <div id="nextHitsStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div id="nextHitsSummaryCopyWrap" class="mb-3 d-none">
@@ -320,6 +325,11 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
       <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('nMinusOne', '14.3')">基準 14.3%</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('nMinusOne', '20')">重設 20%</button>
       <button id="nMinusOneCopy" type="button" class="btn btn-sm btn-outline-light" onclick="copyFollowupNumbers('nMinusOne')" disabled>複製綜合達標號碼</button>
+      <div>
+        <label for="nMinusOneZThreshold" class="form-label small mb-1">最高 z &gt;</label>
+        <input id="nMinusOneZThreshold" class="form-control form-control-sm" style="max-width: 6rem" type="text" inputmode="decimal" value="1.96" placeholder="1.96" oninput="renderFollowupHits('nMinusOne')">
+      </div>
+      <button id="nMinusOneCopyZ" type="button" class="btn btn-sm btn-outline-warning" onclick="copyFollowupZNumbers('nMinusOne')" disabled>複製最高 z 達標</button>
     </div>
     <div id="nMinusOneStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div id="nMinusOneCopyWrap" class="mb-3 d-none">
@@ -1673,9 +1683,11 @@ const FOLLOWUP_PANELS = {
     lag: 1,
     ids: {
       threshold: "nextHitsThreshold",
+      zThreshold: "nextHitsZThreshold",
       latest: "nextHitsLatest",
       status: "nextHitsStatus",
       copyBtn: "nextHitsCopy",
+      copyZBtn: "nextHitsCopyZ",
       copyWrap: "nextHitsSummaryCopyWrap",
       copyText: "nextHitsCopyText",
       combined: "nextHitsCombined",
@@ -1699,9 +1711,11 @@ const FOLLOWUP_PANELS = {
     lag: 2,
     ids: {
       threshold: "nMinusOneThreshold",
+      zThreshold: "nMinusOneZThreshold",
       latest: "nMinusOneLatest",
       status: "nMinusOneStatus",
       copyBtn: "nMinusOneCopy",
+      copyZBtn: "nMinusOneCopyZ",
       copyWrap: "nMinusOneCopyWrap",
       copyText: "nMinusOneCopyText",
       combined: "nMinusOneCombined",
@@ -1723,8 +1737,8 @@ const FOLLOWUP_PANELS = {
 };
 
 const followupState = {
-  next: { summary: null, shortlistText: "" },
-  nMinusOne: { summary: null, shortlistText: "" }
+  next: { summary: null, shortlistText: "", zShortlistText: "", zCount: 0, zLabel: "" },
+  nMinusOne: { summary: null, shortlistText: "", zShortlistText: "", zCount: 0, zLabel: "" }
 };
 
 function parseFollowupThreshold(mode) {
@@ -1736,6 +1750,16 @@ function parseFollowupThreshold(mode) {
   if (!Number.isFinite(value) || value < 0 || value > 100) {
     return { valid: false, message: "百分比門檻必須介乎 0 至 100。" };
   }
+  return { valid: true, value, label: Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2))) };
+}
+
+function parseFollowupZThreshold(mode) {
+  const config = FOLLOWUP_PANELS[mode];
+  const input = document.getElementById(config.ids.zThreshold);
+  const raw = input ? input.value.trim() : "1.96";
+  if (!raw) return { valid: false, empty: true, message: "" };
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return { valid: false, empty: false, message: "最高 z 門檻必須是有效數字，例如 1.96 或 2。" };
   return { valid: true, value, label: Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2))) };
 }
 
@@ -1864,6 +1888,7 @@ function renderFollowupHits(mode) {
   const latestBox = document.getElementById(config.ids.latest);
   const statusBox = document.getElementById(config.ids.status);
   const copyBtn = document.getElementById(config.ids.copyBtn);
+  const copyZBtn = document.getElementById(config.ids.copyZBtn);
   const copyWrap = document.getElementById(config.ids.copyWrap);
   const copyText = document.getElementById(config.ids.copyText);
   const combinedBox = document.getElementById(config.ids.combined);
@@ -1873,7 +1898,14 @@ function renderFollowupHits(mode) {
   const summary = summarizeFollowupHits(full, config.sourceIndex, config.lag);
   state.summary = summary;
   state.shortlistText = "";
+  state.zShortlistText = "";
+  state.zCount = 0;
+  state.zLabel = "";
   if (copyBtn) copyBtn.disabled = true;
+  if (copyZBtn) {
+    copyZBtn.disabled = true;
+    copyZBtn.textContent = "複製最高 z 達標";
+  }
   if (copyWrap) copyWrap.classList.add("d-none");
   if (copyText) copyText.value = "";
 
@@ -1896,6 +1928,26 @@ function renderFollowupHits(mode) {
   const sigCells = summary.triggers.reduce((sum, trigger) => sum + trigger.rows.filter(row => row.z !== null && row.z >= 1.96).length, 0);
   const expectedFalse = (totalCells * 0.025).toFixed(1);
 
+  const parsedZ = parseFollowupZThreshold(mode);
+  if (parsedZ.valid) {
+    const zNumbers = summary.combined
+      .filter(item => item.maxZ !== null && item.maxZ > parsedZ.value)
+      .map(item => item.number)
+      .sort((first, second) => first - second);
+    state.zShortlistText = zNumbers.join(",");
+    state.zCount = zNumbers.length;
+    state.zLabel = parsedZ.label;
+    if (copyZBtn) {
+      copyZBtn.disabled = !zNumbers.length;
+      copyZBtn.textContent = `複製最高 z > ${parsedZ.label} (${zNumbers.length})`;
+      copyZBtn.title = zNumbers.length ? `號碼：${state.zShortlistText}` : `沒有號碼的最高 z > ${parsedZ.label}`;
+    }
+  } else if (copyZBtn) {
+    copyZBtn.disabled = true;
+    copyZBtn.textContent = "複製最高 z 達標";
+    copyZBtn.title = parsedZ.message || "";
+  }
+
   let combinedHtml = "";
   if (!parsed.valid) {
     statusBox.textContent = parsed.message;
@@ -1917,9 +1969,14 @@ function renderFollowupHits(mode) {
     if (copyWrap) copyWrap.classList.toggle("d-none", !uniqueNumbers.length);
     if (copyText) copyText.value = state.shortlistText;
     const sigNote = totalCells ? `（全部 ${totalCells} 個配對中共有 ${sigCells} 個達 z≥1.96，純隨機預期約 ${expectedFalse} 個）` : "";
+    const zNote = !parsedZ.valid && !parsedZ.empty
+      ? ` ${parsedZ.message}`
+      : parsedZ.valid
+        ? `｜最高 z > ${parsedZ.label}：${state.zCount ? `${state.zCount} 個（${state.zShortlistText}）` : "無"}`
+        : "";
     statusBox.textContent = (uniqueNumbers.length
       ? config.statusMatchedText(parsed.label, uniqueNumbers.length, state.shortlistText)
-      : config.statusEmptyText(parsed.label)) + sigNote;
+      : config.statusEmptyText(parsed.label)) + sigNote + zNote;
 
     const usableTriggers = summary.triggers.filter(trigger => trigger.samples > 0).length;
     const combinedBody = shortlisted.length
@@ -1983,6 +2040,17 @@ async function copyFollowupNumbers(mode) {
   if (!text) return;
   const config = FOLLOWUP_PANELS[mode];
   await copyFollowupText(mode, text, config.copyAllSuccess(text), config.copyAllFallback);
+}
+
+async function copyFollowupZNumbers(mode) {
+  const state = followupState[mode];
+  if (!state.zShortlistText) return;
+  await copyFollowupText(
+    mode,
+    state.zShortlistText,
+    `已複製最高 z > ${state.zLabel} 號碼（${state.zCount} 個）：${state.zShortlistText}`,
+    `無法自動複製最高 z > ${state.zLabel} 號碼，已選取並可手動複製。`
+  );
 }
 
 async function copyFollowupTrigger(mode, triggerNumber) {
