@@ -65,12 +65,17 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
 #wheelOutput { max-height: 24rem; }
 #monthlyBacktest > div + div { margin-top: 0.2rem; }
 .next-hit-match { background-color: #1d3b2a !important; color: #75b798 !important; font-weight: 700; }
-#nextHits .next-hits-grid th, #nextHits .next-hits-grid td { white-space: nowrap; }
-#nextHits .next-hits-summary th, #nextHits .next-hits-summary td { white-space: nowrap; }
-#nextHits .next-hits-sources { white-space: normal; min-width: 12rem; }
+#nextHits .next-hits-grid th, #nextHits .next-hits-grid td,
 #nMinusOneHits .next-hits-grid th, #nMinusOneHits .next-hits-grid td { white-space: nowrap; }
+#nextHits .next-hits-summary th, #nextHits .next-hits-summary td,
 #nMinusOneHits .next-hits-summary th, #nMinusOneHits .next-hits-summary td { white-space: nowrap; }
+#nextHits .next-hits-sources,
 #nMinusOneHits .next-hits-sources { white-space: normal; min-width: 12rem; }
+#historyHazardDetails > summary { cursor: pointer; }
+.ball-wave { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; vertical-align: middle; margin-right: 0.2rem; }
+.ball-wave-R { background-color: #ea868f; }
+.ball-wave-B { background-color: #6ea8fe; }
+.ball-wave-G { background-color: #75b798; }
 @media (max-width: 991.98px) {
   .table { font-size: 0.75rem; }
   .table th, .table td { padding: 0.2rem; white-space: nowrap; }
@@ -96,6 +101,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
         <li class="nav-item"><button type="button" class="nav-link active" data-section="trend" onclick="showSection('trend')">每個號碼的 5 期走勢</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="windows" onclick="showSection('windows')">區間 × 5 期窗口</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="draws" onclick="showSection('draws')">每期區間分佈</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-section="shape" onclick="showSection('shape')">每期形態分析</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="history" onclick="showSection('history')">所有歷史結果</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="monthly" onclick="showSection('monthly')">每月號碼走勢</button></li>
         <li class="nav-item"><button type="button" class="nav-link" data-section="nextHits" onclick="showSection('nextHits')">下期跟進</button></li>
@@ -187,11 +193,32 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
     </div>
   </section>
 
+  <section id="shape" class="d-none" data-panel="shape">
+    <h1 class="h5">每期形態分析（正選 6 個為主；波色計 7 個）</h1>
+    <p class="small text-secondary mb-2">統計單雙比、大小比（1–24／25–49）、和值、跨度、尾數個數、連號組數及紅藍綠波，並與 49 選 6 的理論隨機分佈對照（僅描述歷史結構，非下期機率）。</p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <label for="shapeScope" class="form-label small mb-0">統計範圍</label>
+      <select id="shapeScope" class="form-select form-select-sm" style="width: auto" onchange="renderShape()">
+        <option value="all" selected>全部已載入期數</option>
+        <option value="30">最新 30 期</option>
+      </select>
+    </div>
+    <div id="shapeStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
+    <div id="shapeSummary" class="row g-3 mb-3"></div>
+    <div class="table-responsive">
+      <table id="shapeTable" class="table table-sm table-striped table-bordered align-middle text-center mb-0"></table>
+    </div>
+  </section>
+
   <section id="history" class="d-none" data-panel="history">
     <h1 class="h5">所有歷史結果</h1>
     <div id="historyDue" class="mb-2"></div>
     <div id="historyOmit" class="mb-2"></div>
     <div id="historyRepeat" class="mb-2"></div>
+    <details id="historyHazardDetails" class="mb-2">
+      <summary class="small">遺漏回補率實測（驗證久未出會否較易開出）</summary>
+      <div id="historyHazard" class="mt-2"></div>
+    </details>
     <div class="history-toolbar pb-2">
       <div class="row g-2 align-items-end">
         <div class="col-auto">
@@ -267,11 +294,11 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
     <div class="d-flex flex-wrap align-items-end gap-2 mb-2">
       <div>
         <label for="nextHitsThreshold" class="form-label small mb-1">後續出現率 ≥（%）</label>
-        <input id="nextHitsThreshold" class="form-control form-control-sm" style="max-width: 7rem" type="text" inputmode="decimal" value="20" placeholder="20" oninput="renderNextHits()">
+        <input id="nextHitsThreshold" class="form-control form-control-sm" style="max-width: 7rem" type="text" inputmode="decimal" value="20" placeholder="20" oninput="renderFollowupHits('next')">
       </div>
-      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setNextHitsThreshold('14.3')">基準 14.3%</button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setNextHitsThreshold('20')">重設 20%</button>
-      <button id="nextHitsCopy" type="button" class="btn btn-sm btn-outline-light" onclick="copyNextHitsNumbers()" disabled>複製綜合達標號碼</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('next', '14.3')">基準 14.3%</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('next', '20')">重設 20%</button>
+      <button id="nextHitsCopy" type="button" class="btn btn-sm btn-outline-light" onclick="copyFollowupNumbers('next')" disabled>複製綜合達標號碼</button>
     </div>
     <div id="nextHitsStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div id="nextHitsSummaryCopyWrap" class="mb-3 d-none">
@@ -288,11 +315,11 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
     <div class="d-flex flex-wrap align-items-end gap-2 mb-2">
       <div>
         <label for="nMinusOneThreshold" class="form-label small mb-1">隔兩期出現率 ≥（%）</label>
-        <input id="nMinusOneThreshold" class="form-control form-control-sm" style="max-width: 7rem" type="text" inputmode="decimal" value="20" placeholder="20" oninput="renderNMinusOneHits()">
+        <input id="nMinusOneThreshold" class="form-control form-control-sm" style="max-width: 7rem" type="text" inputmode="decimal" value="20" placeholder="20" oninput="renderFollowupHits('nMinusOne')">
       </div>
-      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setNMinusOneThreshold('14.3')">基準 14.3%</button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setNMinusOneThreshold('20')">重設 20%</button>
-      <button id="nMinusOneCopy" type="button" class="btn btn-sm btn-outline-light" onclick="copyNMinusOneNumbers()" disabled>複製綜合達標號碼</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('nMinusOne', '14.3')">基準 14.3%</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setFollowupThreshold('nMinusOne', '20')">重設 20%</button>
+      <button id="nMinusOneCopy" type="button" class="btn btn-sm btn-outline-light" onclick="copyFollowupNumbers('nMinusOne')" disabled>複製綜合達標號碼</button>
     </div>
     <div id="nMinusOneStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div id="nMinusOneCopyWrap" class="mb-3 d-none">
@@ -388,6 +415,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
       <button id="wheelDownload" type="button" class="btn btn-outline-secondary btn-sm" onclick="downloadWheelLines()" disabled>下載 txt</button>
     </div>
     <div id="wheelStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
+    <div id="wheelFilterMount" class="mb-2"></div>
     <div id="wheelPreview" class="mb-2"></div>
     <label class="visually-hidden" for="wheelOutput">生成的注項，每行一注</label>
     <textarea id="wheelOutput" class="form-control form-control-sm font-monospace" rows="12" readonly></textarea>
@@ -401,6 +429,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
       <button id="cover17Download" type="button" class="btn btn-outline-secondary btn-sm" onclick="downloadCover17Lines()" disabled>下載 txt</button>
     </div>
     <div id="cover17Status" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
+    <div id="cover17FilterMount" class="mb-2"></div>
     <div id="cover17Preview" class="mb-2"></div>
     <label class="visually-hidden" for="cover17Output">17注，每行一注</label>
     <textarea id="cover17Output" class="form-control form-control-sm font-monospace" rows="17" readonly></textarea>
@@ -423,6 +452,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
     </div>
     <div id="rangeCoverHint" class="small text-secondary mb-2"></div>
     <div id="rangeCoverStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
+    <div id="rangeCoverFilterMount" class="mb-2"></div>
     <div id="rangeCoverPreview" class="mb-2"></div>
     <label class="visually-hidden" for="rangeCoverOutput">生成的注項，每行一注</label>
     <textarea id="rangeCoverOutput" class="form-control form-control-sm font-monospace" rows="12" readonly></textarea>
@@ -847,8 +877,8 @@ function render() {
   intervalCache = [];
   forecastData = null;
   renderMonthly();
-  renderNextHits();
-  renderNMinusOneHits();
+  renderFollowupHits("next");
+  renderFollowupHits("nMinusOne");
   if (!draws.length) return;
   const rows = Array.from({ length: 49 }, (_, index) => numberRow(index + 1))
     .map(row => ({ ...row, standard: standardOf(row.c30) }))
@@ -857,6 +887,7 @@ function render() {
   renderAttention(rows);
   renderHeat(rows);
   renderBands();
+  renderShape();
   renderHistory();
   renderPairs();
   applyCopySelection();
@@ -1036,6 +1067,16 @@ function wilsonInterval(count, samples, z) {
   const centre = (rate + z * z / (2 * samples)) / denominator;
   const margin = z * Math.sqrt(rate * (1 - rate) / samples + z * z / (4 * samples * samples)) / denominator;
   return [Math.max(0, centre - margin), Math.min(1, centre + margin)];
+}
+
+function zScoreOf(hits, samples, baseRate = FORECAST_BASE_RATE) {
+  if (!samples) return 0;
+  const sd = Math.sqrt(baseRate * (1 - baseRate) / samples);
+  return sd > 0 ? (hits / samples - baseRate) / sd : 0;
+}
+
+function formatSignedZ(z) {
+  return `${z >= 0 ? "+" : ""}${z.toFixed(2)}`;
 }
 
 function forecastStats(number, horizon, anchor = null) {
@@ -1269,10 +1310,15 @@ function monthlyCompanions(stats, number) {
 function monthlyCompanionHtml(stats, number, limit = 3) {
   const partners = monthlyCompanions(stats, number).slice(0, limit);
   if (!partners.length) return "尚無同出紀錄";
+  const total = stats.totals[number];
+  const expected = total / 8;
+  const sd = Math.sqrt(total * 7 / 64);
   return partners.map(partner => {
-    const total = stats.totals[number];
-    const title = `號碼 ${number} 出現的${total}期中，與${partner.number}同出${partner.count}次（${(partner.count / total * 100).toFixed(1)}%）；僅已載入歷史`;
-    return `<span class="d-inline-block me-2 text-white"><button type="button" class="numbtn" title="${title}" aria-label="查看號碼 ${partner.number} 每月走勢，與${number}同出${partner.count}次" onclick="event.stopPropagation();highlightMonthlyRow(${partner.number});openMonthlyChart(${partner.number})">${partner.number}</button><small>（${partner.count}次）</small></span>`;
+    const z = sd > 0 ? (partner.count - expected) / sd : 0;
+    const ratePct = total ? (partner.count / total * 100).toFixed(1) : "0.0";
+    const title = `號碼 ${number} 出現的${total}期中，與${partner.number}同出${partner.count}次（${ratePct}%；條件期望${expected.toFixed(1)}次，z=${formatSignedZ(z)}）；僅已載入歷史`;
+    const zTag = limit > 3 && z >= 2 ? ` <span class="up">z${formatSignedZ(z)}</span>` : "";
+    return `<span class="d-inline-block me-2 text-white"><button type="button" class="numbtn" title="${title}" aria-label="查看號碼 ${partner.number} 每月走勢，與${number}同出${partner.count}次" onclick="event.stopPropagation();highlightMonthlyRow(${partner.number});openMonthlyChart(${partner.number})">${partner.number}</button><small>（${partner.count}次${zTag}）</small></span>`;
   }).join("");
 }
 
@@ -1578,7 +1624,7 @@ function renderMonthlyChart() {
   const forecast = forecastStats(monthlyChartNumber, horizon);
   const examples = pattern.matches.map(match => `<div class="text-secondary">${match.start}至${match.end}後，${match.next}：${match.count}次/${match.draws}期</div>`).join("");
   const timing = monthlyTimingSummary(monthlyExtras, monthlyChartNumber);
-  const historyDetails = `<div class="mt-2"><strong>月內時段：${timing.text}</strong><div class="text-secondary">${timing.detail}</div></div><div class="mt-2"><strong>同出紀錄（全部歷史，含特別號）</strong><div class="d-flex flex-wrap gap-1 mt-1">${monthlyCompanionHtml(monthlyExtras, monthlyChartNumber, 48)}</div><div class="text-secondary">按同出次數排序，同次數按號碼排序。只代表已載入紀錄，不代表以後必定同出。</div></div>`;
+  const historyDetails = `<div class="mt-2"><strong>月內時段：${timing.text}</strong><div class="text-secondary">${timing.detail}</div></div><div class="mt-2"><strong>同出紀錄（全部歷史，含特別號）</strong><div class="d-flex flex-wrap gap-1 mt-1">${monthlyCompanionHtml(monthlyExtras, monthlyChartNumber, 48)}</div><div class="text-secondary">按同出次數排序；條件期望約出現次數/8（12.5%）。48個配對同時比較時，約1–2個達 z≥2.0 屬正常隨機波動，不代表以後必定同出。</div></div>`;
   const forecastText = forecast
     ? `<strong>未來${horizon}期：預估 ${forecast.expected.toFixed(2)} 次（基準 ${forecast.baselineExpected.toFixed(2)}），至少出一次 ${Math.round(forecast.atLeast * 100)}%（基準 ${Math.round(forecast.baselineAtLeast * 100)}%）</strong><div class="text-secondary">${forecast.detail}</div>`
     : `<strong>未來${horizon}期：資料不足</strong>`;
@@ -1621,13 +1667,69 @@ function renderMonthlyChart() {
   });
 }
 
-let nextHitsSummary = null;
-let nextHitsShortlistText = "";
-let nMinusOneHitsSummary = null;
-let nMinusOneShortlistText = "";
+const FOLLOWUP_PANELS = {
+  next: {
+    sourceIndex: 0,
+    lag: 1,
+    ids: {
+      threshold: "nextHitsThreshold",
+      latest: "nextHitsLatest",
+      status: "nextHitsStatus",
+      copyBtn: "nextHitsCopy",
+      copyWrap: "nextHitsSummaryCopyWrap",
+      copyText: "nextHitsCopyText",
+      combined: "nextHitsCombined",
+      tables: "nextHitsTables"
+    },
+    insufficientText: count => (count === 1 ? "只有 1 期結果；需要最少 2 期已載入結果先可以統計下期跟進。" : "尚未載入結果。"),
+    latestHeaderHtml: (summary, chips) => `<strong class="small">最新一期（${summary.latestDate}）：</strong>${chips}<span class="small text-secondary">（共載入 ${summary.drawCount} 期，已排除最新一期未有下期結果）</span>`,
+    statusMatchedText: (label, count, listText) => `門檻 ≥ ${label}%：共有 ${count} 個號碼在最新一期最少 1 個號碼下期跟進達標（升冪：${listText}）。`,
+    statusEmptyText: label => `門檻 ≥ ${label}%：最新一期 7 個號碼的歷史跟進中，暫無號碼達到此百分比。`,
+    combinedTitle: label => `綜合達標彙總（≥ ${label}%）`,
+    combinedRateHeader: "綜合後續率",
+    sampleLabel: samples => `過往樣本 ${samples} 期`,
+    emptyTriggerText: "此號碼在較早歷史未出現，暫無後續開獎紀錄。",
+    copyAllSuccess: text => `已複製綜合達標號碼：${text}`,
+    copyAllFallback: "無法自動複製，已選取達標號碼，可手動複製。",
+    copyTriggerSuccess: (triggerNumber, label, text) => `已複製號碼 ${triggerNumber} 達標（≥ ${label}%）：${text}`,
+    copyTriggerFallback: triggerNumber => `無法自動複製號碼 ${triggerNumber} 達標結果，已在上方文字框選取。`
+  },
+  nMinusOne: {
+    sourceIndex: 1,
+    lag: 2,
+    ids: {
+      threshold: "nMinusOneThreshold",
+      latest: "nMinusOneLatest",
+      status: "nMinusOneStatus",
+      copyBtn: "nMinusOneCopy",
+      copyWrap: "nMinusOneCopyWrap",
+      copyText: "nMinusOneCopyText",
+      combined: "nMinusOneCombined",
+      tables: "nMinusOneTables"
+    },
+    insufficientText: count => (count ? `需要最少 3 期結果才能統計 N−1 → N+1；目前 ${count} 期。` : "尚未載入結果。"),
+    latestHeaderHtml: (summary, chips) => `<strong class="small">N−1（${summary.sourceDate}）：</strong>${chips}<span class="small text-secondary">N 是 ${summary.latestDate}；統計每次觸發後隔兩期（N+1）結果。</span>`,
+    statusMatchedText: (label, count, listText) => `門檻 ≥ ${label}%：共有 ${count} 個號碼由 N−1 的 7 個號碼觸發後隔兩期達標（升冪：${listText}）。`,
+    statusEmptyText: label => `門檻 ≥ ${label}%：N−1 的 7 個號碼中，暫無隔兩期跟進達標。`,
+    combinedTitle: label => `N+1 綜合達標彙總（≥ ${label}%）`,
+    combinedRateHeader: "綜合隔兩期率",
+    sampleLabel: samples => `可配對樣本 ${samples} 期`,
+    emptyTriggerText: "此號碼在可配對歷史未出現，暫無 N+1 紀錄。",
+    copyAllSuccess: text => `已複製 N+1 綜合達標號碼：${text}`,
+    copyAllFallback: "無法自動複製，已選取 N+1 達標號碼，可手動複製。",
+    copyTriggerSuccess: (triggerNumber, label, text) => `已複製號碼 ${triggerNumber} 的 N+1 達標（≥ ${label}%）：${text}`,
+    copyTriggerFallback: triggerNumber => `無法自動複製號碼 ${triggerNumber} 的結果，已在上方文字框選取。`
+  }
+};
 
-function parseNextHitsThreshold() {
-  const input = document.getElementById("nextHitsThreshold");
+const followupState = {
+  next: { summary: null, shortlistText: "" },
+  nMinusOne: { summary: null, shortlistText: "" }
+};
+
+function parseFollowupThreshold(mode) {
+  const config = FOLLOWUP_PANELS[mode];
+  const input = document.getElementById(config.ids.threshold);
   const raw = input ? input.value.trim().replace(/[%％]$/, "").trim() : "20";
   if (!raw) return { valid: false, message: "請輸入 0 至 100 的百分比，例如 20 或 14.3。" };
   const value = Number(raw);
@@ -1637,28 +1739,15 @@ function parseNextHitsThreshold() {
   return { valid: true, value, label: Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2))) };
 }
 
-function parseNMinusOneThreshold() {
-  const input = document.getElementById("nMinusOneThreshold");
-  const raw = input ? input.value.trim().replace(/[%％]$/, "").trim() : "20";
-  if (!raw) return { valid: false, message: "請輸入 0 至 100 的百分比，例如 20 或 14.3。" };
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0 || value > 100) return { valid: false, message: "百分比門檻必須介乎 0 至 100。" };
-  return { valid: true, value, label: Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2))) };
-}
-
-function setNMinusOneThreshold(value) {
-  document.getElementById("nMinusOneThreshold").value = String(value);
-  renderNMinusOneHits();
-}
-
-function setNextHitsThreshold(value) {
-  const input = document.getElementById("nextHitsThreshold");
+function setFollowupThreshold(mode, value) {
+  const config = FOLLOWUP_PANELS[mode];
+  const input = document.getElementById(config.ids.threshold);
   if (!input) return;
   input.value = String(value);
-  renderNextHits();
+  renderFollowupHits(mode);
 }
 
-function nextHitsMeetsThreshold(hits, samples, threshold) {
+function followupMeetsThreshold(hits, samples, threshold) {
   return samples > 0 && hits * 100 + 1e-9 >= threshold * samples;
 }
 
@@ -1669,6 +1758,14 @@ function summarizeFollowupHits(data, sourceIndex, lag) {
     ...source.numbers.map(number => ({ number, role: "正選" })),
     { number: source.special, role: "特別號" }
   ];
+  const triggerSet = new Set(triggers.map(item => item.number));
+  let unionSamples = 0;
+  const unionCounts = Array(50).fill(0);
+  for (let index = lag; index < data.length; index++) {
+    if (!ballsOf(data[index]).some(ball => triggerSet.has(ball))) continue;
+    unionSamples++;
+    ballsOf(data[index - lag]).forEach(nextBall => unionCounts[nextBall]++);
+  }
   const triggerResults = triggers.map(({ number, role }) => {
     let samples = 0;
     const counts = Array(50).fill(0);
@@ -1680,11 +1777,15 @@ function summarizeFollowupHits(data, sourceIndex, lag) {
     const rows = Array.from({ length: 49 }, (_, offset) => {
       const candidate = offset + 1;
       const hits = counts[candidate];
+      const [ciLow, ciHigh] = wilsonInterval(hits, samples, 1.96);
       return {
         number: candidate,
         hits,
         samples,
-        pct: samples ? hits * 100 / samples : null
+        pct: samples ? hits * 100 / samples : null,
+        z: samples ? zScoreOf(hits, samples) : null,
+        ciLow,
+        ciHigh
       };
     });
     return { number, role, samples, counts, rows };
@@ -1693,25 +1794,33 @@ function summarizeFollowupHits(data, sourceIndex, lag) {
     const candidate = offset + 1;
     let totalHits = 0;
     let totalSamples = 0;
+    let maxZ = null;
     const byTrigger = triggerResults.map(trigger => {
-      const hits = trigger.counts[candidate];
+      const row = trigger.rows[candidate - 1];
       if (trigger.samples > 0) {
-        totalHits += hits;
+        totalHits += row.hits;
         totalSamples += trigger.samples;
+        if (maxZ === null || row.z > maxZ) maxZ = row.z;
       }
       return {
         trigger: trigger.number,
         role: trigger.role,
-        hits,
+        hits: row.hits,
         samples: trigger.samples,
-        pct: trigger.samples ? hits * 100 / trigger.samples : null
+        pct: row.pct,
+        z: row.z
       };
     });
+    const unionHits = unionCounts[candidate];
     return {
       number: candidate,
       totalHits,
       totalSamples,
       pooledPct: totalSamples ? totalHits * 100 / totalSamples : null,
+      unionHits,
+      unionSamples,
+      unionPct: unionSamples ? unionHits * 100 / unionSamples : null,
+      maxZ,
       byTrigger
     };
   });
@@ -1722,20 +1831,13 @@ function summarizeFollowupHits(data, sourceIndex, lag) {
     lag,
     drawCount: data.length,
     followPairs: Math.max(0, data.length - lag),
+    unionSamples,
     triggers: triggerResults,
     combined
   };
 }
 
-function summarizeNextHits(data) {
-  return summarizeFollowupHits(data, 0, 1);
-}
-
-function summarizeNMinusOneHits(data) {
-  return summarizeFollowupHits(data, 1, 2);
-}
-
-function renderNextHitsGrid(trigger, thresholdValid, threshold, lag = 1) {
+function renderFollowupHitsGrid(trigger, thresholdValid, threshold, lag) {
   const followLabel = lag === 1 ? "緊接下一期" : `隔${lag}期（N+1）`;
   const head = `<thead><tr>${Array.from({ length: 5 }, () => `<th scope="col">#</th><th scope="col">命中% (次)</th>`).join("")}</tr></thead>`;
   const rows = Array.from({ length: 10 }, (_, rowIndex) => {
@@ -1743,277 +1845,166 @@ function renderNextHitsGrid(trigger, thresholdValid, threshold, lag = 1) {
       const number = colIndex * 10 + rowIndex + 1;
       if (number > 49) return "<td></td><td></td>";
       const stat = trigger.rows[number - 1];
-      const match = thresholdValid && nextHitsMeetsThreshold(stat.hits, stat.samples, threshold);
+      const match = thresholdValid && followupMeetsThreshold(stat.hits, stat.samples, threshold);
       const pctText = stat.pct === null ? "—" : `${stat.pct.toFixed(1)}%`;
+      const sigMark = stat.z !== null && stat.z >= 1.96 ? "*" : "";
       const title = stat.samples
-        ? `號碼 ${trigger.number} 出現的 ${stat.samples} 期中，${followLabel}開出 ${number}：${stat.hits}/${stat.samples} 次（${pctText}）；計正選＋特別號`
+        ? `號碼 ${trigger.number} 出現的 ${stat.samples} 期中，${followLabel}開出 ${number}：${stat.hits}/${stat.samples} 次（${pctText}；95%區間 ${(stat.ciLow * 100).toFixed(1)}–${(stat.ciHigh * 100).toFixed(1)}%，z=${formatSignedZ(stat.z)}）；基準14.3%`
         : `號碼 ${trigger.number} 在較早歷史未出現`;
-      return `<th scope="row">${numCell(number, true)}</th><td class="${match ? "next-hit-match" : ""}" title="${title}">${pctText} <small class="${match ? "" : "text-secondary"}">(${stat.hits})</small></td>`;
+      return `<th scope="row">${numCell(number, true)}</th><td class="${match ? "next-hit-match" : ""}" title="${title}">${pctText}${sigMark} <small class="${match ? "" : "text-secondary"}">(${stat.hits})</small></td>`;
     }).join("");
     return `<tr>${cells}</tr>`;
   }).join("");
   return `<div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0 next-hits-grid" aria-label="號碼 ${trigger.number} ${followLabel} 1 至 49 命中表">${head}<tbody>${rows}</tbody></table></div>`;
 }
 
-function renderNextHits() {
-  const latestBox = document.getElementById("nextHitsLatest");
-  const statusBox = document.getElementById("nextHitsStatus");
-  const copyBtn = document.getElementById("nextHitsCopy");
-  const copyWrap = document.getElementById("nextHitsSummaryCopyWrap");
-  const copyText = document.getElementById("nextHitsCopyText");
-  const combinedBox = document.getElementById("nextHitsCombined");
-  const tablesBox = document.getElementById("nextHitsTables");
+function renderFollowupHits(mode) {
+  const config = FOLLOWUP_PANELS[mode];
+  const state = followupState[mode];
+  const latestBox = document.getElementById(config.ids.latest);
+  const statusBox = document.getElementById(config.ids.status);
+  const copyBtn = document.getElementById(config.ids.copyBtn);
+  const copyWrap = document.getElementById(config.ids.copyWrap);
+  const copyText = document.getElementById(config.ids.copyText);
+  const combinedBox = document.getElementById(config.ids.combined);
+  const tablesBox = document.getElementById(config.ids.tables);
   if (!latestBox || !statusBox || !combinedBox || !tablesBox) return;
 
-  nextHitsSummary = summarizeNextHits(full);
-  nextHitsShortlistText = "";
+  const summary = summarizeFollowupHits(full, config.sourceIndex, config.lag);
+  state.summary = summary;
+  state.shortlistText = "";
   if (copyBtn) copyBtn.disabled = true;
   if (copyWrap) copyWrap.classList.add("d-none");
   if (copyText) copyText.value = "";
 
-  if (!nextHitsSummary) {
+  if (!summary) {
     latestBox.innerHTML = "";
     combinedBox.innerHTML = "";
     tablesBox.innerHTML = "";
-    statusBox.textContent = full.length === 1 ? "只有 1 期結果；需要最少 2 期已載入結果先可以統計下期跟進。" : "尚未載入結果。";
+    statusBox.textContent = config.insufficientText(full.length);
     return;
   }
 
-  const parsed = parseNextHitsThreshold();
+  const parsed = parseFollowupThreshold(mode);
   const threshold = parsed.valid ? parsed.value : null;
-  const ballChips = nextHitsSummary.triggers.map(trigger =>
+  const chips = summary.triggers.map(trigger =>
     `<span class="badge text-bg-dark border border-secondary px-2 py-1">${numCell(trigger.number, true)}<small class="text-secondary ms-1">${trigger.role}</small></span>`
   ).join("");
-  latestBox.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-2"><strong class="small">最新一期（${nextHitsSummary.latestDate}）：</strong>${ballChips}<span class="small text-secondary">（共載入 ${nextHitsSummary.drawCount} 期，已排除最新一期未有下期結果）</span></div>`;
+  latestBox.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-2">${config.latestHeaderHtml(summary, chips)}</div>`;
 
-  if (!parsed.valid) {
-    statusBox.textContent = parsed.message;
-  }
+  const totalCells = summary.triggers.filter(trigger => trigger.samples > 0).length * 49;
+  const sigCells = summary.triggers.reduce((sum, trigger) => sum + trigger.rows.filter(row => row.z !== null && row.z >= 1.96).length, 0);
+  const expectedFalse = (totalCells * 0.025).toFixed(1);
 
   let combinedHtml = "";
-  if (parsed.valid) {
-    const shortlisted = nextHitsSummary.combined
+  if (!parsed.valid) {
+    statusBox.textContent = parsed.message;
+  } else {
+    const shortlisted = summary.combined
       .map(item => ({
         ...item,
-        matched: item.byTrigger.filter(entry => nextHitsMeetsThreshold(entry.hits, entry.samples, threshold))
+        matched: item.byTrigger.filter(entry => followupMeetsThreshold(entry.hits, entry.samples, threshold))
       }))
       .filter(item => item.matched.length > 0)
       .sort((first, second) => second.matched.length - first.matched.length
-        || (second.pooledPct ?? -1) - (first.pooledPct ?? -1)
-        || second.totalHits - first.totalHits
+        || (second.maxZ ?? -Infinity) - (first.maxZ ?? -Infinity)
+        || (second.unionPct ?? -1) - (first.unionPct ?? -1)
         || first.number - second.number);
 
     const uniqueNumbers = shortlisted.map(item => item.number).sort((first, second) => first - second);
-    nextHitsShortlistText = uniqueNumbers.join(",");
+    state.shortlistText = uniqueNumbers.join(",");
     if (copyBtn) copyBtn.disabled = !uniqueNumbers.length;
     if (copyWrap) copyWrap.classList.toggle("d-none", !uniqueNumbers.length);
-    if (copyText) copyText.value = nextHitsShortlistText;
-    statusBox.textContent = uniqueNumbers.length
-      ? `門檻 ≥ ${parsed.label}%：共有 ${uniqueNumbers.length} 個號碼在最新一期最少 1 個號碼下期跟進達標（升冪：${nextHitsShortlistText}）。`
-      : `門檻 ≥ ${parsed.label}%：最新一期 7 個號碼的歷史跟進中，暫無號碼達到此百分比。`;
+    if (copyText) copyText.value = state.shortlistText;
+    const sigNote = totalCells ? `（全部 ${totalCells} 個配對中共有 ${sigCells} 個達 z≥1.96，純隨機預期約 ${expectedFalse} 個）` : "";
+    statusBox.textContent = (uniqueNumbers.length
+      ? config.statusMatchedText(parsed.label, uniqueNumbers.length, state.shortlistText)
+      : config.statusEmptyText(parsed.label)) + sigNote;
 
+    const usableTriggers = summary.triggers.filter(trigger => trigger.samples > 0).length;
     const combinedBody = shortlisted.length
       ? shortlisted.map(item => {
         const sources = item.matched
-          .sort((first, second) => (second.pct ?? -1) - (first.pct ?? -1) || first.trigger - second.trigger)
-          .map(entry => `${entry.trigger}${entry.role === "特別號" ? "(特)" : ""}：${entry.pct.toFixed(1)}% (${entry.hits}/${entry.samples})`)
+          .sort((first, second) => (second.z ?? -Infinity) - (first.z ?? -Infinity) || (second.pct ?? -1) - (first.pct ?? -1) || first.trigger - second.trigger)
+          .map(entry => `${entry.trigger}${entry.role === "特別號" ? "(特)" : ""}：${entry.pct.toFixed(1)}% (${entry.hits}/${entry.samples}, z=${formatSignedZ(entry.z)})`)
           .join("、");
-        const pooledText = item.pooledPct === null ? "—" : `${item.pooledPct.toFixed(1)}% (${item.totalHits}/${item.totalSamples})`;
-        return `<tr><td>${numCell(item.number, true)}</td><td class="up">${item.matched.length} / ${nextHitsSummary.triggers.filter(t => t.samples > 0).length}</td><td>${pooledText}</td><td class="text-start next-hits-sources">${sources}</td></tr>`;
+        const unionText = item.unionPct === null ? "—" : `${item.unionPct.toFixed(1)}% (${item.unionHits}/${item.unionSamples})`;
+        const unionTitle = `去重聯合命中率（任一觸發號碼出現後的跟進期）；合併未去重率為 ${item.pooledPct === null ? "—" : `${item.pooledPct.toFixed(1)}% (${item.totalHits}/${item.totalSamples})`}`;
+        const zText = item.maxZ === null ? "—" : formatSignedZ(item.maxZ);
+        const zClass = item.maxZ !== null && item.maxZ >= 1.96 ? "up" : "text-secondary";
+        return `<tr><td>${numCell(item.number, true)}</td><td class="up">${item.matched.length} / ${usableTriggers}</td><td title="${unionTitle}">${unionText}</td><td class="${zClass}">${zText}</td><td class="text-start next-hits-sources">${sources}</td></tr>`;
       }).join("")
-      : `<tr><td colspan="4" class="text-secondary">沒有號碼達到 ≥ ${parsed.label}%。</td></tr>`;
-    combinedHtml = `<h2 class="h6 mb-2">綜合達標彙總（≥ ${parsed.label}%）</h2><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0 next-hits-summary"><thead><tr><th scope="col">號碼</th><th scope="col">達標來源數</th><th scope="col">綜合後續率</th><th scope="col" class="text-start">達標來源明細</th></tr></thead><tbody>${combinedBody}</tbody></table></div>`;
+      : `<tr><td colspan="5" class="text-secondary">沒有號碼達到 ≥ ${parsed.label}%。</td></tr>`;
+    combinedHtml = `<h2 class="h6 mb-2">${config.combinedTitle(parsed.label)}</h2><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0 next-hits-summary"><thead><tr><th scope="col">號碼</th><th scope="col">達標來源數</th><th scope="col" title="歷史至少出現其中一個觸發號碼的期數中，跟進期開出此號碼的去重比例">${config.combinedRateHeader}（去重）</th><th scope="col" title="相對 14.3% 基準的單源最高標準分；z≥1.96 標示為較顯著，但多組比較仍會有隨機假陽性">最高 z</th><th scope="col" class="text-start">達標來源明細</th></tr></thead><tbody>${combinedBody}</tbody></table></div>`;
   }
   combinedBox.innerHTML = combinedHtml;
 
-  tablesBox.innerHTML = nextHitsSummary.triggers.map(trigger => {
+  tablesBox.innerHTML = summary.triggers.map(trigger => {
     const matched = parsed.valid
       ? trigger.rows
-        .filter(row => nextHitsMeetsThreshold(row.hits, row.samples, threshold))
+        .filter(row => followupMeetsThreshold(row.hits, row.samples, threshold))
         .sort((first, second) => second.pct - first.pct || second.hits - first.hits || first.number - second.number)
       : [];
     const matchedSummary = !trigger.samples
-      ? `<span class="text-secondary">此號碼在較早歷史未出現，暫無後續開獎紀錄。</span>`
+      ? `<span class="text-secondary">${config.emptyTriggerText}</span>`
       : !parsed.valid
         ? `<span class="text-secondary">請輸入有效百分比門檻以高亮達標號碼。</span>`
         : matched.length
-          ? matched.map(row => `<span class="badge text-bg-dark border border-success me-1 mb-1">${numCell(row.number, true)} <span class="up">${row.pct.toFixed(1)}%</span> <small class="text-secondary">(${row.hits}/${row.samples})</small></span>`).join("")
+          ? matched.map(row => `<span class="badge text-bg-dark border ${row.z >= 1.96 ? "border-warning" : "border-success"} me-1 mb-1">${numCell(row.number, true)} <span class="up">${row.pct.toFixed(1)}%</span> <small class="text-secondary">(${row.hits}/${row.samples}${row.z >= 1.96 ? `, z${formatSignedZ(row.z)}` : ""})</small></span>`).join("")
           : `<span class="text-secondary">沒有號碼達到 ≥ ${parsed.label}%。</span>`;
     const copyTriggerBtn = parsed.valid && matched.length
-      ? `<button type="button" class="btn btn-sm btn-outline-light" onclick="copyTriggerNextHits(${trigger.number})">複製此組 (${matched.length})</button>`
+      ? `<button type="button" class="btn btn-sm btn-outline-light" onclick="copyFollowupTrigger('${mode}', ${trigger.number})">複製此組 (${matched.length})</button>`
       : "";
-    return `<div class="card mb-3"><div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2"><div><strong>號碼 ${trigger.number}（${trigger.role}）</strong><span class="small text-secondary ms-2">過往樣本 ${trigger.samples} 期${parsed.valid ? ` · ≥ ${parsed.label}% 共 ${matched.length} 個` : ""}</span></div>${copyTriggerBtn}</div><div class="card-body"><div class="mb-2 d-flex flex-wrap align-items-center gap-1">${matchedSummary}</div>${renderNextHitsGrid(trigger, parsed.valid, threshold)}</div></div>`;
+    return `<div class="card mb-3"><div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2"><div><strong>號碼 ${trigger.number}（${trigger.role}）</strong><span class="small text-secondary ms-2">${config.sampleLabel(trigger.samples)}${parsed.valid ? ` · ≥ ${parsed.label}% 共 ${matched.length} 個` : ""}</span></div>${copyTriggerBtn}</div><div class="card-body"><div class="mb-2 d-flex flex-wrap align-items-center gap-1">${matchedSummary}</div>${renderFollowupHitsGrid(trigger, parsed.valid, threshold, config.lag)}</div></div>`;
   }).join("");
 }
 
-async function copyNextHitsNumbers() {
-  if (!nextHitsShortlistText) return;
-  const statusBox = document.getElementById("nextHitsStatus");
-  try {
-    await writeClipboardText(nextHitsShortlistText);
-    statusBox.textContent = `已複製綜合達標號碼：${nextHitsShortlistText}`;
-  } catch (error) {
-    const wrap = document.getElementById("nextHitsSummaryCopyWrap");
-    const field = document.getElementById("nextHitsCopyText");
-    if (wrap) wrap.classList.remove("d-none");
-    if (field) {
-      field.value = nextHitsShortlistText;
-      field.focus();
-      field.select();
-    }
-    statusBox.textContent = "無法自動複製，已選取達標號碼，可手動複製。";
-  }
-}
-
-async function copyTriggerNextHits(triggerNumber) {
-  if (!nextHitsSummary) return;
-  const parsed = parseNextHitsThreshold();
-  if (!parsed.valid) return;
-  const trigger = nextHitsSummary.triggers.find(item => item.number === triggerNumber);
-  if (!trigger) return;
-  const text = trigger.rows
-    .filter(row => nextHitsMeetsThreshold(row.hits, row.samples, parsed.value))
-    .map(row => row.number)
-    .sort((first, second) => first - second)
-    .join(",");
-  if (!text) return;
-  const statusBox = document.getElementById("nextHitsStatus");
+async function copyFollowupText(mode, text, successMessage, fallbackMessage) {
+  const config = FOLLOWUP_PANELS[mode];
+  const statusBox = document.getElementById(config.ids.status);
   try {
     await writeClipboardText(text);
-    statusBox.textContent = `已複製號碼 ${triggerNumber} 達標（≥ ${parsed.label}%）：${text}`;
+    if (statusBox) statusBox.textContent = successMessage;
   } catch (error) {
-    const wrap = document.getElementById("nextHitsSummaryCopyWrap");
-    const field = document.getElementById("nextHitsCopyText");
+    const wrap = document.getElementById(config.ids.copyWrap);
+    const field = document.getElementById(config.ids.copyText);
     if (wrap) wrap.classList.remove("d-none");
     if (field) {
       field.value = text;
       field.focus();
       field.select();
     }
-    statusBox.textContent = `無法自動複製號碼 ${triggerNumber} 達標結果，已在上方文字框選取。`;
+    if (statusBox) statusBox.textContent = fallbackMessage;
   }
 }
 
-function renderNMinusOneHits() {
-  const latestBox = document.getElementById("nMinusOneLatest");
-  const statusBox = document.getElementById("nMinusOneStatus");
-  const copyBtn = document.getElementById("nMinusOneCopy");
-  const copyWrap = document.getElementById("nMinusOneCopyWrap");
-  const copyText = document.getElementById("nMinusOneCopyText");
-  const combinedBox = document.getElementById("nMinusOneCombined");
-  const tablesBox = document.getElementById("nMinusOneTables");
-  if (!latestBox || !statusBox || !combinedBox || !tablesBox) return;
-
-  nMinusOneHitsSummary = summarizeNMinusOneHits(full);
-  nMinusOneShortlistText = "";
-  copyBtn.disabled = true;
-  copyWrap.classList.add("d-none");
-  copyText.value = "";
-  if (!nMinusOneHitsSummary) {
-    latestBox.innerHTML = "";
-    combinedBox.innerHTML = "";
-    tablesBox.innerHTML = "";
-    statusBox.textContent = full.length ? `需要最少 3 期結果才能統計 N−1 → N+1；目前 ${full.length} 期。` : "尚未載入結果。";
-    return;
-  }
-
-  const parsed = parseNMinusOneThreshold();
-  const threshold = parsed.valid ? parsed.value : null;
-  const chips = nMinusOneHitsSummary.triggers.map(trigger =>
-    `<span class="badge text-bg-dark border border-secondary px-2 py-1">${numCell(trigger.number, true)}<small class="text-secondary ms-1">${trigger.role}</small></span>`
-  ).join("");
-  latestBox.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-2"><strong class="small">N−1（${nMinusOneHitsSummary.sourceDate}）：</strong>${chips}<span class="small text-secondary">N 是 ${nMinusOneHitsSummary.latestDate}；統計每次觸發後隔兩期（N+1）結果。</span></div>`;
-
-  let combinedHtml = "";
-  if (!parsed.valid) {
-    statusBox.textContent = parsed.message;
-  } else {
-    const shortlisted = nMinusOneHitsSummary.combined.map(item => ({
-      ...item,
-      matched: item.byTrigger.filter(entry => nextHitsMeetsThreshold(entry.hits, entry.samples, threshold))
-    })).filter(item => item.matched.length > 0).sort((first, second) =>
-      second.matched.length - first.matched.length ||
-      (second.pooledPct ?? -1) - (first.pooledPct ?? -1) ||
-      second.totalHits - first.totalHits ||
-      first.number - second.number
-    );
-    const uniqueNumbers = shortlisted.map(item => item.number).sort((first, second) => first - second);
-    nMinusOneShortlistText = uniqueNumbers.join(",");
-    copyBtn.disabled = !uniqueNumbers.length;
-    copyWrap.classList.toggle("d-none", !uniqueNumbers.length);
-    copyText.value = nMinusOneShortlistText;
-    statusBox.textContent = uniqueNumbers.length
-      ? `門檻 ≥ ${parsed.label}%：共有 ${uniqueNumbers.length} 個號碼由 N−1 的 7 個號碼觸發後隔兩期達標（升冪：${nMinusOneShortlistText}）。`
-      : `門檻 ≥ ${parsed.label}%：N−1 的 7 個號碼中，暫無隔兩期跟進達標。`;
-    const usableTriggers = nMinusOneHitsSummary.triggers.filter(item => item.samples > 0).length;
-    const body = shortlisted.length ? shortlisted.map(item => {
-      const sources = item.matched.sort((first, second) => (second.pct ?? -1) - (first.pct ?? -1) || first.trigger - second.trigger)
-        .map(entry => `${entry.trigger}${entry.role === "特別號" ? "(特)" : ""}：${entry.pct.toFixed(1)}% (${entry.hits}/${entry.samples})`)
-        .join("、");
-      const pooled = item.pooledPct === null ? "—" : `${item.pooledPct.toFixed(1)}% (${item.totalHits}/${item.totalSamples})`;
-      return `<tr><td>${numCell(item.number, true)}</td><td class="up">${item.matched.length} / ${usableTriggers}</td><td>${pooled}</td><td class="text-start next-hits-sources">${sources}</td></tr>`;
-    }).join("") : `<tr><td colspan="4" class="text-secondary">沒有號碼達到 ≥ ${parsed.label}%。</td></tr>`;
-    combinedHtml = `<h2 class="h6 mb-2">N+1 綜合達標彙總（≥ ${parsed.label}%）</h2><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0 next-hits-summary"><thead><tr><th scope="col">號碼</th><th scope="col">達標來源數</th><th scope="col">綜合隔兩期率</th><th scope="col" class="text-start">達標來源明細</th></tr></thead><tbody>${body}</tbody></table></div>`;
-  }
-  combinedBox.innerHTML = combinedHtml;
-
-  tablesBox.innerHTML = nMinusOneHitsSummary.triggers.map(trigger => {
-    const matched = parsed.valid ? trigger.rows
-      .filter(row => nextHitsMeetsThreshold(row.hits, row.samples, threshold))
-      .sort((first, second) => second.pct - first.pct || second.hits - first.hits || first.number - second.number) : [];
-    const matchedSummary = !trigger.samples
-      ? `<span class="text-secondary">此號碼在可配對歷史未出現，暫無 N+1 紀錄。</span>`
-      : !parsed.valid
-        ? `<span class="text-secondary">請輸入有效百分比門檻以高亮達標號碼。</span>`
-        : matched.length
-          ? matched.map(row => `<span class="badge text-bg-dark border border-success me-1 mb-1">${numCell(row.number, true)} <span class="up">${row.pct.toFixed(1)}%</span> <small class="text-secondary">(${row.hits}/${row.samples})</small></span>`).join("")
-          : `<span class="text-secondary">沒有號碼達到 ≥ ${parsed.label}%。</span>`;
-    const copyTriggerBtn = parsed.valid && matched.length
-      ? `<button type="button" class="btn btn-sm btn-outline-light" onclick="copyNMinusOneTrigger(${trigger.number})">複製此組 (${matched.length})</button>`
-      : "";
-    return `<div class="card mb-3"><div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2"><div><strong>號碼 ${trigger.number}（${trigger.role}）</strong><span class="small text-secondary ms-2">可配對樣本 ${trigger.samples} 期${parsed.valid ? ` · ≥ ${parsed.label}% 共 ${matched.length} 個` : ""}</span></div>${copyTriggerBtn}</div><div class="card-body"><div class="mb-2 d-flex flex-wrap align-items-center gap-1">${matchedSummary}</div>${renderNextHitsGrid(trigger, parsed.valid, threshold, 2)}</div></div>`;
-  }).join("");
-}
-
-async function copyNMinusOneNumbers() {
-  if (!nMinusOneShortlistText) return;
-  const status = document.getElementById("nMinusOneStatus");
-  try {
-    await writeClipboardText(nMinusOneShortlistText);
-    status.textContent = `已複製 N+1 綜合達標號碼：${nMinusOneShortlistText}`;
-  } catch (error) {
-    const wrap = document.getElementById("nMinusOneCopyWrap");
-    const field = document.getElementById("nMinusOneCopyText");
-    wrap.classList.remove("d-none");
-    field.value = nMinusOneShortlistText;
-    field.focus();
-    field.select();
-    status.textContent = "無法自動複製，已選取 N+1 達標號碼，可手動複製。";
-  }
-}
-
-async function copyNMinusOneTrigger(triggerNumber) {
-  if (!nMinusOneHitsSummary) return;
-  const parsed = parseNMinusOneThreshold();
-  if (!parsed.valid) return;
-  const trigger = nMinusOneHitsSummary.triggers.find(item => item.number === triggerNumber);
-  if (!trigger) return;
-  const text = trigger.rows.filter(row => nextHitsMeetsThreshold(row.hits, row.samples, parsed.value))
-    .map(row => row.number).sort((first, second) => first - second).join(",");
+async function copyFollowupNumbers(mode) {
+  const text = followupState[mode].shortlistText;
   if (!text) return;
-  const status = document.getElementById("nMinusOneStatus");
-  try {
-    await writeClipboardText(text);
-    status.textContent = `已複製號碼 ${triggerNumber} 的 N+1 達標（≥ ${parsed.label}%）：${text}`;
-  } catch (error) {
-    const wrap = document.getElementById("nMinusOneCopyWrap");
-    const field = document.getElementById("nMinusOneCopyText");
-    wrap.classList.remove("d-none");
-    field.value = text;
-    field.focus();
-    field.select();
-    status.textContent = `無法自動複製號碼 ${triggerNumber} 的結果，已在上方文字框選取。`;
-  }
+  const config = FOLLOWUP_PANELS[mode];
+  await copyFollowupText(mode, text, config.copyAllSuccess(text), config.copyAllFallback);
+}
+
+async function copyFollowupTrigger(mode, triggerNumber) {
+  const summary = followupState[mode].summary;
+  if (!summary) return;
+  const parsed = parseFollowupThreshold(mode);
+  if (!parsed.valid) return;
+  const trigger = summary.triggers.find(item => item.number === triggerNumber);
+  if (!trigger) return;
+  const text = trigger.rows
+    .filter(row => followupMeetsThreshold(row.hits, row.samples, parsed.value))
+    .map(row => row.number)
+    .sort((first, second) => first - second)
+    .join(",");
+  if (!text) return;
+  const config = FOLLOWUP_PANELS[mode];
+  await copyFollowupText(
+    mode,
+    text,
+    config.copyTriggerSuccess(triggerNumber, parsed.label, text),
+    config.copyTriggerFallback(triggerNumber)
+  );
 }
 
 function clearRandomGroups() {
@@ -2391,6 +2382,62 @@ function historySummary(number) {
     `<div>間距狀態：<strong>${intervalStatus(row)}</strong></div>`;
 }
 
+function gapHazardStats(data) {
+  if (data.length < 2) return [];
+  const buckets = [
+    { label: "0–4 期", min: 0, max: 4, trials: 0, hits: 0 },
+    { label: "5–9 期", min: 5, max: 9, trials: 0, hits: 0 },
+    { label: "10–14 期", min: 10, max: 14, trials: 0, hits: 0 },
+    { label: "15–19 期", min: 15, max: 19, trials: 0, hits: 0 },
+    { label: "20+ 期", min: 20, max: Infinity, trials: 0, hits: 0 }
+  ];
+  const chrono = [...data].reverse();
+  const lastSeen = Array(50).fill(-1);
+  chrono.forEach((result, index) => {
+    const balls = new Set(ballsOf(result));
+    for (let number = 1; number <= 49; number++) {
+      if (lastSeen[number] === -1) continue;
+      const missed = index - lastSeen[number] - 1;
+      const bucket = buckets.find(item => missed >= item.min && missed <= item.max);
+      if (!bucket) continue;
+      bucket.trials++;
+      if (balls.has(number)) bucket.hits++;
+    }
+    balls.forEach(number => { lastSeen[number] = index; });
+  });
+  return buckets.map(bucket => {
+    const rate = bucket.trials ? bucket.hits / bucket.trials : null;
+    const [ciLow, ciHigh] = wilsonInterval(bucket.hits, bucket.trials, 1.96);
+    const z = bucket.trials ? zScoreOf(bucket.hits, bucket.trials) : null;
+    return { ...bucket, rate, ciLow, ciHigh, z };
+  });
+}
+
+function renderGapHazard() {
+  const box = document.getElementById("historyHazard");
+  if (!box) return;
+  if (full.length < 2) {
+    box.innerHTML = `<div class="small text-secondary">需要最少 2 期已載入結果才能實測遺漏回補率。</div>`;
+    return;
+  }
+  const rows = gapHazardStats(full);
+  const coldGroup = rows.slice(3).reduce((acc, row) => ({ trials: acc.trials + row.trials, hits: acc.hits + row.hits }), { trials: 0, hits: 0 });
+  const fresh = rows[0];
+  const coldPct = coldGroup.trials ? `${(coldGroup.hits / coldGroup.trials * 100).toFixed(2)}%` : "—";
+  const freshPct = fresh.trials ? `${(fresh.hits / fresh.trials * 100).toFixed(2)}%` : "—";
+  const body = rows.map(row => {
+    const rateText = row.rate === null ? "—" : `${(row.rate * 100).toFixed(2)}%`;
+    const diff = row.rate === null ? null : (row.rate - FORECAST_BASE_RATE) * 100;
+    const diffText = diff === null ? "—" : `${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%`;
+    const diffClass = diff === null ? "" : diff >= 1 ? "up" : diff <= -1 ? "down" : "";
+    const ciText = row.trials ? `${(row.ciLow * 100).toFixed(1)}–${(row.ciHigh * 100).toFixed(1)}%` : "—";
+    const zText = row.z === null ? "—" : formatSignedZ(row.z);
+    return `<tr><th scope="row">${row.label}</th><td>${row.trials.toLocaleString("zh-HK")}</td><td>${row.hits.toLocaleString("zh-HK")}</td><td>${rateText}</td><td class="${diffClass}">${diffText}</td><td>${ciText}</td><td>${zText}</td></tr>`;
+  }).join("");
+  box.innerHTML = `<div class="small text-secondary mb-2">統計全部已載入歷史中，每個號碼「遺漏 k 期後，緊接下一期開出（計正選＋特別號）」的實測比例；理論隨機基準為 ${(FORECAST_BASE_RATE * 100).toFixed(2)}%。目前遺漏 15+ 期實測 <strong>${coldPct}</strong>（${coldGroup.hits}/${coldGroup.trials}），對比剛出不久（0–4 期）<strong>${freshPct}</strong>（${fresh.hits}/${fresh.trials}）。</div>`
+    + `<div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0"><thead><tr><th scope="col">上次出現後遺漏</th><th scope="col">樣本數</th><th scope="col">下期開出</th><th scope="col">實測命中率</th><th scope="col">相對 14.29%</th><th scope="col">95% Wilson 區間</th><th scope="col">z</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
 function renderHistory() {
   const table = document.getElementById("historyTable");
   const status = document.getElementById("historyStatus");
@@ -2400,12 +2447,15 @@ function renderHistory() {
     document.getElementById("historyDue").innerHTML = "";
     document.getElementById("historyOmit").innerHTML = "";
     document.getElementById("historyRepeat").innerHTML = "";
+    const hazard = document.getElementById("historyHazard");
+    if (hazard) hazard.innerHTML = "";
     return;
   }
   closeNumberPopover();
   renderDueNumbers();
   renderOmissions();
   renderRepeats();
+  renderGapHazard();
   const filter = historyFilterNumber();
   const shown = full.map((result, index) => ({ result, index })).filter(({ result }) => {
     if (filter.state !== "number") return true;
@@ -2545,6 +2595,470 @@ function renderBands() {
   document.getElementById("bandTable").innerHTML = head + `<tbody>${body}</tbody>`;
 }
 
+const BALL_WAVE_GROUPS = {
+  R: new Set([1, 2, 7, 8, 12, 13, 18, 19, 23, 24, 29, 30, 34, 35, 40, 45, 46]),
+  B: new Set([3, 4, 9, 10, 14, 15, 20, 25, 26, 31, 32, 36, 37, 41, 42, 47, 48]),
+  G: new Set([5, 6, 11, 16, 17, 21, 22, 27, 28, 33, 38, 39, 43, 44, 49])
+};
+let cachedShapeTheories = null;
+
+function ballWaveOf(number) {
+  if (BALL_WAVE_GROUPS.R.has(number)) return "R";
+  if (BALL_WAVE_GROUPS.B.has(number)) return "B";
+  return "G";
+}
+
+function shapeTheories() {
+  if (cachedShapeTheories) return cachedShapeTheories;
+  const total = wheelCombinationCount(49, 6);
+  const odd = Array.from({ length: 7 }, (_, k) => wheelCombinationCount(25, k) * wheelCombinationCount(24, 6 - k) / total);
+  const low = Array.from({ length: 7 }, (_, k) => wheelCombinationCount(24, k) * wheelCombinationCount(25, 6 - k) / total);
+  const consec = Array.from({ length: 6 }, (_, pairs) => {
+    const blocks = 6 - pairs;
+    return wheelCombinationCount(5, blocks - 1) * wheelCombinationCount(44, blocks) / total;
+  });
+  let dp = new Map([["0,0", 1]]);
+  for (let digit = 0; digit < 10; digit++) {
+    const pool = digit === 0 ? 4 : 5;
+    const next = new Map();
+    for (const [key, ways] of dp.entries()) {
+      const [picked, distinct] = key.split(",").map(Number);
+      const limit = Math.min(pool, 6 - picked);
+      for (let take = 0; take <= limit; take++) {
+        const nextKey = `${picked + take},${distinct + (take > 0 ? 1 : 0)}`;
+        next.set(nextKey, (next.get(nextKey) || 0) + ways * wheelCombinationCount(pool, take));
+      }
+    }
+    dp = next;
+  }
+  const tails = Array.from({ length: 7 }, (_, k) => (dp.get(`6,${k}`) || 0) / total);
+  const maxSum = 44 + 45 + 46 + 47 + 48 + 49;
+  const sumDp = Array.from({ length: 7 }, () => new Float64Array(maxSum + 1));
+  sumDp[0][0] = 1;
+  for (let ball = 1; ball <= 49; ball++) {
+    for (let count = 6; count >= 1; count--) {
+      for (let sum = maxSum; sum >= ball; sum--) sumDp[count][sum] += sumDp[count - 1][sum - ball];
+    }
+  }
+  const sumRangeProb = (min, max) => {
+    let ways = 0;
+    for (let sum = min; sum <= max; sum++) ways += sumDp[6][sum];
+    return ways / total;
+  };
+  const sumBuckets = [
+    sumRangeProb(21, 100),
+    sumRangeProb(101, 130),
+    sumRangeProb(131, 170),
+    sumRangeProb(171, 200),
+    sumRangeProb(201, maxSum)
+  ];
+  cachedShapeTheories = { odd, low, consec, tails, sumBuckets, wave: { R: 17 / 49, B: 17 / 49, G: 15 / 49 } };
+  return cachedShapeTheories;
+}
+
+function mainLineShape(numbers) {
+  const main = [...numbers].sort((first, second) => first - second);
+  const odd = main.filter(number => number % 2 === 1).length;
+  const low = main.filter(number => number <= 24).length;
+  const sum = main.reduce((total, number) => total + number, 0);
+  const span = main[5] - main[0];
+  const tails = new Set(main.map(number => number % 10)).size;
+  let consec = 0;
+  for (let index = 1; index < main.length; index++) {
+    if (main[index] - main[index - 1] === 1) consec++;
+  }
+  const over31 = main.filter(number => number > 31).length;
+  return { main, odd, even: 6 - odd, low, high: 6 - low, sum, span, tails, consec, over31 };
+}
+
+function drawShape(result) {
+  const shape = mainLineShape(result.numbers);
+  const waves = { R: 0, B: 0, G: 0 };
+  ballsOf(result).forEach(number => { waves[ballWaveOf(number)]++; });
+  return { ...shape, waves };
+}
+
+function shapeDistCard(title, rows, totalDraws) {
+  const body = rows.map(row => {
+    const obsPct = totalDraws ? row.count / totalDraws * 100 : 0;
+    const theoryPct = row.theory * 100;
+    const diff = obsPct - theoryPct;
+    const diffClass = Math.abs(diff) >= 3 ? (diff > 0 ? "up" : "down") : "text-secondary";
+    return `<tr><th scope="row">${row.label}</th><td>${row.count}</td><td>${obsPct.toFixed(1)}%</td><td class="text-secondary">${theoryPct.toFixed(1)}%</td><td class="${diffClass}">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%</td></tr>`;
+  }).join("");
+  return `<div class="col-md-6 col-xl-4"><div class="card h-100"><div class="card-header py-1 px-2 small fw-bold">${title}</div><div class="card-body p-2"><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0"><thead><tr><th scope="col">形態</th><th scope="col">期數</th><th scope="col">實測</th><th scope="col">理論</th><th scope="col">差值</th></tr></thead><tbody>${body}</tbody></table></div></div></div></div>`;
+}
+
+function renderShape() {
+  const status = document.getElementById("shapeStatus");
+  const summaryBox = document.getElementById("shapeSummary");
+  const table = document.getElementById("shapeTable");
+  if (!status || !summaryBox || !table) return;
+  if (!full.length) {
+    status.textContent = "尚未讀取結果。";
+    summaryBox.innerHTML = "";
+    table.innerHTML = "";
+    return;
+  }
+  const scope = document.getElementById("shapeScope")?.value || "all";
+  const shown = scope === "30" ? draws : full;
+  const shapes = shown.map(result => ({ result, ...drawShape(result) }));
+  const total = shapes.length;
+  const theories = shapeTheories();
+
+  const oddCounts = Array(7).fill(0);
+  const lowCounts = Array(7).fill(0);
+  const tailCounts = Array(7).fill(0);
+  const consecCounts = Array(6).fill(0);
+  const waveTotals = { R: 0, B: 0, G: 0 };
+  const sums = [];
+  const spans = [];
+  shapes.forEach(item => {
+    oddCounts[item.odd]++;
+    lowCounts[item.low]++;
+    tailCounts[item.tails]++;
+    consecCounts[item.consec]++;
+    waveTotals.R += item.waves.R;
+    waveTotals.B += item.waves.B;
+    waveTotals.G += item.waves.G;
+    sums.push(item.sum);
+    spans.push(item.span);
+  });
+
+  const mean = values => values.reduce((acc, value) => acc + value, 0) / values.length;
+  const sumMean = mean(sums);
+  const sumStd = Math.sqrt(sums.reduce((acc, value) => acc + (value - sumMean) ** 2, 0) / total);
+  const spanMean = mean(spans);
+  const waveBalls = total * 7;
+
+  status.textContent = `共統計 ${total} 期（${shown[shown.length - 1].date} 至 ${shown[0].date}）：正選和值平均 ${sumMean.toFixed(1)}（理論 150.0，標準差 ${sumStd.toFixed(1)}／理論 32.8，範圍 ${Math.min(...sums)}–${Math.max(...sums)}）；跨度平均 ${spanMean.toFixed(1)}。`;
+
+  const oddCard = shapeDistCard("奇偶比（正選 6 個）", [6, 5, 4, 3, 2, 1, 0].map(k => ({
+    label: `${k}奇${6 - k}偶`,
+    count: oddCounts[k],
+    theory: theories.odd[k]
+  })), total);
+
+  const lowCard = shapeDistCard("大小比（1–24 小／25–49 大）", [6, 5, 4, 3, 2, 1, 0].map(k => ({
+    label: `${k}小${6 - k}大`,
+    count: lowCounts[k],
+    theory: theories.low[k]
+  })), total);
+
+  const tailCard = shapeDistCard("尾數個數（正選 6 個相異尾數）", [6, 5, 4, 3, 2, 1].map(k => ({
+    label: `${k} 個尾數`,
+    count: tailCounts[k],
+    theory: theories.tails[k]
+  })), total);
+
+  const consecCard = shapeDistCard("連號組數（正選相鄰差 1）", [
+    { label: "0 組連號", count: consecCounts[0], theory: theories.consec[0] },
+    { label: "1 組連號", count: consecCounts[1], theory: theories.consec[1] },
+    { label: "2 組連號", count: consecCounts[2], theory: theories.consec[2] },
+    { label: "3+ 組連號", count: consecCounts[3] + consecCounts[4] + consecCounts[5], theory: theories.consec[3] + theories.consec[4] + theories.consec[5] }
+  ], total);
+
+  const sumBuckets = [
+    { label: "≤ 100", count: sums.filter(value => value <= 100).length, theory: theories.sumBuckets[0] },
+    { label: "101–130", count: sums.filter(value => value >= 101 && value <= 130).length, theory: theories.sumBuckets[1] },
+    { label: "131–170", count: sums.filter(value => value >= 131 && value <= 170).length, theory: theories.sumBuckets[2] },
+    { label: "171–200", count: sums.filter(value => value >= 171 && value <= 200).length, theory: theories.sumBuckets[3] },
+    { label: "201+", count: sums.filter(value => value >= 201).length, theory: theories.sumBuckets[4] }
+  ];
+  const sumCard = `<div class="col-md-6 col-xl-4"><div class="card h-100"><div class="card-header py-1 px-2 small fw-bold">和值與跨度（正選 6 個）</div><div class="card-body p-2"><div class="small mb-2">和值：均 <strong>${sumMean.toFixed(1)}</strong>（理論 150.0）· 中位 <strong>${formatGap(medianOf(sums))}</strong> · 跨度均 <strong>${spanMean.toFixed(1)}</strong></div><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0"><thead><tr><th scope="col">和值區間</th><th scope="col">期數</th><th scope="col">實測</th><th scope="col">理論</th><th scope="col">差值</th></tr></thead><tbody>${sumBuckets.map(bucket => {
+    const obsPct = total ? bucket.count / total * 100 : 0;
+    const theoryPct = bucket.theory * 100;
+    const diff = obsPct - theoryPct;
+    const diffClass = Math.abs(diff) >= 3 ? (diff > 0 ? "up" : "down") : "text-secondary";
+    return `<tr><th scope="row">${bucket.label}</th><td>${bucket.count}</td><td>${obsPct.toFixed(1)}%</td><td class="text-secondary">${theoryPct.toFixed(1)}%</td><td class="${diffClass}">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%</td></tr>`;
+  }).join("")}</tbody></table></div></div></div></div>`;
+
+  const waveRows = [
+    { key: "R", label: '<span class="ball-wave ball-wave-R"></span>紅波 (17)', count: waveTotals.R, theory: theories.wave.R },
+    { key: "B", label: '<span class="ball-wave ball-wave-B"></span>藍波 (17)', count: waveTotals.B, theory: theories.wave.B },
+    { key: "G", label: '<span class="ball-wave ball-wave-G"></span>綠波 (15)', count: waveTotals.G, theory: theories.wave.G }
+  ];
+  const waveCard = `<div class="col-md-6 col-xl-4"><div class="card h-100"><div class="card-header py-1 px-2 small fw-bold">波色分佈（正選＋特別號共 ${waveBalls.toLocaleString("zh-HK")} 球）</div><div class="card-body p-2"><div class="table-responsive"><table class="table table-sm table-bordered align-middle text-center mb-0"><thead><tr><th scope="col">波色</th><th scope="col">球數</th><th scope="col">實測</th><th scope="col">理論</th><th scope="col">差值</th></tr></thead><tbody>${waveRows.map(row => {
+    const obs = waveBalls ? row.count / waveBalls * 100 : 0;
+    const exp = row.theory * 100;
+    const diff = obs - exp;
+    return `<tr><th scope="row">${row.label}</th><td>${row.count}</td><td>${obs.toFixed(1)}%</td><td class="text-secondary">${exp.toFixed(1)}%</td><td class="${Math.abs(diff) >= 2 ? (diff > 0 ? "up" : "down") : "text-secondary"}">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%</td></tr>`;
+  }).join("")}</tbody></table></div></div></div></div>`;
+
+  summaryBox.innerHTML = oddCard + lowCard + tailCard + consecCard + sumCard + waveCard;
+
+  const head = `<thead><tr><th>#</th><th>Date</th><th colspan="6">正選</th><th>特</th><th>奇偶</th><th>大小</th><th>和值</th><th>跨度</th><th>尾數</th><th>連號</th><th>紅/藍/綠</th></tr></thead>`;
+  const body = shapes.map((item, index) => {
+    const mainCells = item.result.numbers.map(number => `<td><span class="ball-wave ball-wave-${ballWaveOf(number)}"></span>${numCell(number, true)}</td>`).join("");
+    const specCell = `<td><span class="ball-wave ball-wave-${ballWaveOf(item.result.special)}"></span>${numCell(item.result.special, true)}</td>`;
+    return `<tr><td>${index}</td><td>${item.result.date}</td>${mainCells}${specCell}<td>${item.odd}:${item.even}</td><td>${item.low}:${item.high}</td><td>${item.sum}</td><td>${item.span}</td><td>${item.tails}</td><td>${item.consec}</td><td>${item.waves.R}/${item.waves.B}/${item.waves.G}</td></tr>`;
+  }).join("");
+  table.innerHTML = head + `<tbody>${body}</tbody>`;
+}
+
+const TICKET_TOOL_STATE = {
+  wheel: {
+    rawLines: [],
+    roles: [],
+    poolCount: 0,
+    baseStatus: "",
+    lines: [],
+    text: "",
+    downloadName: "mark6-wheel.txt",
+    maxPreview: 40,
+    visibleLimit: 4000,
+    ids: {
+      mount: "wheelFilterMount",
+      preview: "wheelPreview",
+      output: "wheelOutput",
+      status: "wheelStatus",
+      copy: "wheelCopy",
+      download: "wheelDownload"
+    }
+  },
+  cover17: {
+    rawLines: [],
+    roles: [],
+    poolCount: 49,
+    baseStatus: "",
+    lines: [],
+    text: "",
+    downloadName: "mark6-cover17.txt",
+    maxPreview: Infinity,
+    visibleLimit: Infinity,
+    ids: {
+      mount: "cover17FilterMount",
+      preview: "cover17Preview",
+      output: "cover17Output",
+      status: "cover17Status",
+      copy: "cover17Copy",
+      download: "cover17Download"
+    }
+  },
+  rangeCover: {
+    rawLines: [],
+    roles: [],
+    poolCount: 49,
+    baseStatus: "",
+    lines: [],
+    text: "",
+    downloadName: "mark6-range-cover.txt",
+    maxPreview: Infinity,
+    visibleLimit: Infinity,
+    ids: {
+      mount: "rangeCoverFilterMount",
+      preview: "rangeCoverPreview",
+      output: "rangeCoverOutput",
+      status: "rangeCoverStatus",
+      copy: "rangeCoverCopy",
+      download: "rangeCoverDownload"
+    }
+  }
+};
+
+const TICKET_FILTER_PRESETS = {
+  typical: { odd: "2-4", low: "2-4", sumMin: "101", sumMax: "200", minTails: "4", maxConsec: "any", minOver31: "0" },
+  balancedAntiPop: { odd: "2-4", low: "2-4", sumMin: "101", sumMax: "200", minTails: "4", maxConsec: "1", minOver31: "2" },
+  reset: { odd: "any", low: "any", sumMin: "", sumMax: "", minTails: "0", maxConsec: "any", minOver31: "0" }
+};
+
+function initTicketFilterControls() {
+  Object.entries(TICKET_TOOL_STATE).forEach(([tool, cfg]) => {
+    const mount = document.getElementById(cfg.ids.mount);
+    if (!mount) return;
+    mount.innerHTML = `<details class="border border-secondary-subtle rounded p-2">
+      <summary class="small">形態與避熱門篩選（只過濾已生成注項，不改機率）</summary>
+      <div class="d-flex flex-wrap align-items-end gap-2 mt-2">
+        <div>
+          <label for="${tool}FilterOdd" class="form-label small mb-0">奇數</label>
+          <select id="${tool}FilterOdd" class="form-select form-select-sm" onchange="refreshTicketToolOutput('${tool}')">
+            <option value="any" selected>不限</option>
+            <option value="2-4">2–4 奇</option>
+            <option value="3">3奇3偶</option>
+          </select>
+        </div>
+        <div>
+          <label for="${tool}FilterLow" class="form-label small mb-0">小號(1–24)</label>
+          <select id="${tool}FilterLow" class="form-select form-select-sm" onchange="refreshTicketToolOutput('${tool}')">
+            <option value="any" selected>不限</option>
+            <option value="2-4">2–4 小</option>
+            <option value="3">3小3大</option>
+          </select>
+        </div>
+        <div>
+          <label for="${tool}FilterSumMin" class="form-label small mb-0">和值下限</label>
+          <input id="${tool}FilterSumMin" class="form-control form-control-sm" style="width:5.2rem" type="number" min="21" max="279" placeholder="不限" oninput="refreshTicketToolOutput('${tool}')">
+        </div>
+        <div>
+          <label for="${tool}FilterSumMax" class="form-label small mb-0">和值上限</label>
+          <input id="${tool}FilterSumMax" class="form-control form-control-sm" style="width:5.2rem" type="number" min="21" max="279" placeholder="不限" oninput="refreshTicketToolOutput('${tool}')">
+        </div>
+        <div>
+          <label for="${tool}FilterMinTails" class="form-label small mb-0">尾數</label>
+          <select id="${tool}FilterMinTails" class="form-select form-select-sm" onchange="refreshTicketToolOutput('${tool}')">
+            <option value="0" selected>不限</option>
+            <option value="4">≥ 4 尾</option>
+            <option value="5">≥ 5 尾</option>
+          </select>
+        </div>
+        <div>
+          <label for="${tool}FilterMaxConsec" class="form-label small mb-0">連號</label>
+          <select id="${tool}FilterMaxConsec" class="form-select form-select-sm" onchange="refreshTicketToolOutput('${tool}')">
+            <option value="any" selected>不限</option>
+            <option value="1">≤ 1 組</option>
+            <option value="0">0 組</option>
+          </select>
+        </div>
+        <div>
+          <label for="${tool}FilterMinOver31" class="form-label small mb-0">避生日(&gt;31)</label>
+          <select id="${tool}FilterMinOver31" class="form-select form-select-sm" onchange="refreshTicketToolOutput('${tool}')">
+            <option value="0" selected>不限</option>
+            <option value="2">≥ 2 個</option>
+            <option value="3">≥ 3 個</option>
+          </select>
+        </div>
+        <div class="d-flex flex-wrap gap-1">
+          <button type="button" class="btn btn-sm btn-outline-warning" onclick="applyTicketFilterPreset('${tool}', 'typical')">一般形態</button>
+          <button type="button" class="btn btn-sm btn-outline-info" onclick="applyTicketFilterPreset('${tool}', 'balancedAntiPop')">均衡＋避熱門</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="applyTicketFilterPreset('${tool}', 'reset')">重設</button>
+        </div>
+      </div>
+    </details>`;
+  });
+}
+
+function applyTicketFilterPreset(tool, presetName) {
+  const preset = TICKET_FILTER_PRESETS[presetName];
+  if (!preset) return;
+  const setVal = (suffix, value) => {
+    const el = document.getElementById(`${tool}${suffix}`);
+    if (el) el.value = value;
+  };
+  setVal("FilterOdd", preset.odd);
+  setVal("FilterLow", preset.low);
+  setVal("FilterSumMin", preset.sumMin);
+  setVal("FilterSumMax", preset.sumMax);
+  setVal("FilterMinTails", preset.minTails);
+  setVal("FilterMaxConsec", preset.maxConsec);
+  setVal("FilterMinOver31", preset.minOver31);
+  refreshTicketToolOutput(tool);
+}
+
+function readTicketFilter(tool) {
+  const read = (suffix, fallback) => document.getElementById(`${tool}${suffix}`)?.value ?? fallback;
+  const odd = read("FilterOdd", "any");
+  const low = read("FilterLow", "any");
+  const sumMinRaw = read("FilterSumMin", "").trim();
+  const sumMaxRaw = read("FilterSumMax", "").trim();
+  const sumMin = sumMinRaw !== "" && Number.isFinite(Number(sumMinRaw)) ? Number(sumMinRaw) : null;
+  const sumMax = sumMaxRaw !== "" && Number.isFinite(Number(sumMaxRaw)) ? Number(sumMaxRaw) : null;
+  const minTails = Number(read("FilterMinTails", "0")) || 0;
+  const maxConsecRaw = read("FilterMaxConsec", "any");
+  const maxConsec = maxConsecRaw === "any" ? null : Number(maxConsecRaw);
+  const minOver31 = Number(read("FilterMinOver31", "0")) || 0;
+  const active = odd !== "any" || low !== "any" || sumMin !== null || sumMax !== null || minTails > 0 || maxConsec !== null || minOver31 > 0;
+  return { odd, low, sumMin, sumMax, minTails, maxConsec, minOver31, active };
+}
+
+function matchesTicketFilter(shape, filter) {
+  if (filter.odd === "2-4" && (shape.odd < 2 || shape.odd > 4)) return false;
+  if (filter.odd === "3" && shape.odd !== 3) return false;
+  if (filter.low === "2-4" && (shape.low < 2 || shape.low > 4)) return false;
+  if (filter.low === "3" && shape.low !== 3) return false;
+  if (filter.sumMin !== null && shape.sum < filter.sumMin) return false;
+  if (filter.sumMax !== null && shape.sum > filter.sumMax) return false;
+  if (filter.minTails > 0 && shape.tails < filter.minTails) return false;
+  if (filter.maxConsec !== null && shape.consec > filter.maxConsec) return false;
+  if (filter.minOver31 > 0 && shape.over31 < filter.minOver31) return false;
+  return true;
+}
+
+function ticketShapeLabel(shape) {
+  return `${shape.odd}奇${shape.even}偶 · ${shape.low}小${shape.high}大 · 和${shape.sum} · ${shape.tails}尾 · ${shape.consec}連 · >31:${shape.over31}`;
+}
+
+function clearTicketTool(tool, statusText = "") {
+  const state = TICKET_TOOL_STATE[tool];
+  state.rawLines = [];
+  state.roles = [];
+  state.baseStatus = "";
+  state.lines = [];
+  state.text = "";
+  document.getElementById(state.ids.output).value = "";
+  document.getElementById(state.ids.preview).innerHTML = "";
+  document.getElementById(state.ids.copy).disabled = true;
+  document.getElementById(state.ids.download).disabled = true;
+  document.getElementById(state.ids.status).textContent = statusText;
+}
+
+function refreshTicketToolOutput(tool) {
+  const state = TICKET_TOOL_STATE[tool];
+  if (!state.rawLines.length) return;
+  const filter = readTicketFilter(tool);
+  const kept = [];
+  state.rawLines.forEach((line, index) => {
+    const shape = mainLineShape(line);
+    if (!filter.active || matchesTicketFilter(shape, filter)) {
+      kept.push({ line, index, role: state.roles[index] || "", shape });
+    }
+  });
+  state.lines = kept.map(item => item.line);
+  state.text = state.lines.map(line => line.join(",")).join("\n");
+  if (tool === "wheel") {
+    wheelLines = state.lines;
+    wheelText = state.text;
+  } else if (tool === "cover17") {
+    cover17Lines = state.lines;
+    cover17Text = state.text;
+  } else if (tool === "rangeCover") {
+    rangeCoverLines = state.lines;
+    rangeCoverText = state.text;
+  }
+  const visible = state.lines.length > state.visibleLimit ? state.lines.slice(0, 80) : state.lines;
+  document.getElementById(state.ids.output).value = visible.map(line => line.join(",")).join("\n");
+  document.getElementById(state.ids.preview).innerHTML = kept.length > state.maxPreview
+    ? ""
+    : kept.map(item => {
+      const roleText = item.role ? ` · ${item.role}` : "";
+      return `<div class="mb-2"><div class="small text-secondary">第${item.index + 1}注${roleText} <span class="ms-1">(${ticketShapeLabel(item.shape)})</span></div><div class="d-flex flex-wrap gap-1">${item.line.map(number => numCell(number, true)).join("")}</div></div>`;
+    }).join("");
+  const coveredCount = new Set(state.lines.flat()).size;
+  const filterNote = filter.active
+    ? `【形態篩選：保留 ${kept.length}/${state.rawLines.length} 注，覆蓋 ${coveredCount}/${state.poolCount} 個號碼；篩除注項可能破壞原本覆蓋保證】`
+    : "";
+  document.getElementById(state.ids.status).textContent = `${filterNote}${state.baseStatus}`;
+  document.getElementById(state.ids.copy).disabled = state.lines.length === 0;
+  document.getElementById(state.ids.download).disabled = state.lines.length === 0;
+}
+
+async function copyTicketToolLines(tool) {
+  const state = TICKET_TOOL_STATE[tool];
+  if (!state.text) return;
+  const status = document.getElementById(state.ids.status);
+  const previous = status.textContent;
+  try {
+    await writeClipboardText(state.text);
+    status.textContent = `已複製 ${state.lines.length.toLocaleString("zh-HK")} 注。${previous}`;
+  } catch (error) {
+    const field = document.getElementById(state.ids.output);
+    field.focus();
+    field.select();
+    status.textContent = "無法自動複製。注數很多時請用下載 txt；否則可從文字框手動複製。";
+  }
+}
+
+function downloadTicketToolLines(tool) {
+  const state = TICKET_TOOL_STATE[tool];
+  if (!state.text) return;
+  const blob = new Blob([state.text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = state.downloadName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 let wheelToken = 0;
 let wheelRunning = false;
 let wheelLines = [];
@@ -2556,13 +3070,8 @@ function clearWheel() {
   wheelToken++;
   wheelLines = [];
   wheelText = "";
-  document.getElementById("wheelOutput").value = "";
-  document.getElementById("wheelPreview").innerHTML = "";
-  document.getElementById("wheelCopy").disabled = true;
-  document.getElementById("wheelDownload").disabled = true;
-  const status = document.getElementById("wheelStatus");
   const parsed = parseWheelNumbers(document.getElementById("wheelNumbers").value, true);
-  status.textContent = parsed.numbers ? describeWheelPool(parsed.numbers) : "";
+  clearTicketTool("wheel", parsed.numbers ? describeWheelPool(parsed.numbers) : "");
 }
 
 function parseWheelNumbers(text, quiet = false) {
@@ -2813,17 +3322,13 @@ function wheelResultText(poolSize, lines, covered, total, maxLines) {
   return `${poolSize} 個號碼，可能開獎組合 ${total.toLocaleString("zh-HK")} 個，計數下界 ${lower.toLocaleString("zh-HK")} 注${cap}。已生成 ${lines.toLocaleString("zh-HK")} 注，覆蓋 ${covered.toLocaleString("zh-HK")}/${total.toLocaleString("zh-HK")}（${percent}%）。${guarantee}搜索不保證這是理論最少注數。特別號不計，這也不是下期概率。${hidden}`;
 }
 
-function renderWheelResult(lines, statusText) {
-  wheelLines = lines;
-  wheelText = lines.map(line => line.join(",")).join("\n");
-  const visible = lines.length > WHEEL_VISIBLE_LINE_LIMIT ? lines.slice(0, 80) : lines;
-  document.getElementById("wheelOutput").value = visible.map(line => line.join(",")).join("\n");
-  document.getElementById("wheelPreview").innerHTML = lines.length > 40 ? "" : lines.map((line, index) =>
-    `<div class="d-flex flex-wrap gap-1 align-items-center mb-1"><span class="small text-secondary" style="width:2.5rem">${index + 1}</span>${line.map(number => numCell(number, true)).join("")}</div>`
-  ).join("");
-  document.getElementById("wheelStatus").textContent = statusText;
-  document.getElementById("wheelCopy").disabled = lines.length === 0;
-  document.getElementById("wheelDownload").disabled = lines.length === 0;
+function renderWheelResult(lines, statusText, poolCount = 49) {
+  const state = TICKET_TOOL_STATE.wheel;
+  state.rawLines = lines;
+  state.roles = [];
+  state.poolCount = poolCount;
+  state.baseStatus = statusText;
+  refreshTicketToolOutput("wheel");
 }
 
 async function generateWheel() {
@@ -2852,10 +3357,10 @@ async function generateWheel() {
       return 0;
     });
     const duplicateNote = parsed.duplicates ? `已略過 ${parsed.duplicates} 個重複號碼。` : "";
-    renderWheelResult(result.lines, duplicateNote + wheelResultText(parsed.numbers.length, result.lines.length, result.coveredCount, result.total, maxLines));
+    renderWheelResult(result.lines, duplicateNote + wheelResultText(parsed.numbers.length, result.lines.length, result.coveredCount, result.total, maxLines), parsed.numbers.length);
   } catch (error) {
     if (token !== wheelToken) return;
-    status.textContent = error.message;
+    clearTicketTool("wheel", error.message);
   } finally {
     wheelRunning = false;
     button.disabled = false;
@@ -2863,29 +3368,11 @@ async function generateWheel() {
 }
 
 async function copyWheelLines() {
-  if (!wheelText) return;
-  const status = document.getElementById("wheelStatus");
-  const previous = status.textContent;
-  try {
-    await writeClipboardText(wheelText);
-    status.textContent = `已複製 ${wheelLines.length.toLocaleString("zh-HK")} 注。${previous}`;
-  } catch (error) {
-    const field = document.getElementById("wheelOutput");
-    field.focus();
-    field.select();
-    status.textContent = "無法自動複製。注數很多時請用下載 txt；否則可從文字框手動複製。";
-  }
+  await copyTicketToolLines("wheel");
 }
 
 function downloadWheelLines() {
-  if (!wheelText) return;
-  const blob = new Blob([wheelText], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "mark6-wheel.txt";
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadTicketToolLines("wheel");
 }
 
 let cover17Lines = [];
@@ -2944,53 +3431,27 @@ function buildCover17() {
 }
 
 function generateCover17() {
-  const status = document.getElementById("cover17Status");
   try {
     const built = buildCover17();
-    cover17Lines = built.lines;
-    cover17Text = built.lines.map(line => line.join(",")).join("\n");
-    document.getElementById("cover17Output").value = cover17Text;
-    document.getElementById("cover17Preview").innerHTML = built.lines.map((line, index) =>
-      `<div class="mb-2"><div class="small text-secondary">第${index + 1}注 · ${built.roles[index]}</div><div class="d-flex flex-wrap gap-1">${line.map(number => numCell(number, true)).join("")}</div></div>`
-    ).join("");
-    status.textContent = `已生成17注，49個號碼全部至少出現一次。第1–8注未用 ${built.unusedFirst}。第9注隨機5個：${built.randomFive.join(",")}。第10–16注未用 ${built.unusedPair.join(",")}。第17注隨機4個：${built.randomFour.join(",")}。`;
-    document.getElementById("cover17Copy").disabled = false;
-    document.getElementById("cover17Download").disabled = false;
+    const state = TICKET_TOOL_STATE.cover17;
+    state.rawLines = built.lines;
+    state.roles = built.roles;
+    state.poolCount = 49;
+    state.baseStatus = `已生成17注，49個號碼全部至少出現一次。第1–8注未用 ${built.unusedFirst}。第9注隨機5個：${built.randomFive.join(",")}。第10–16注未用 ${built.unusedPair.join(",")}。第17注隨機4個：${built.randomFour.join(",")}。`;
+    refreshTicketToolOutput("cover17");
   } catch (error) {
     cover17Lines = [];
     cover17Text = "";
-    document.getElementById("cover17Output").value = "";
-    document.getElementById("cover17Preview").innerHTML = "";
-    document.getElementById("cover17Copy").disabled = true;
-    document.getElementById("cover17Download").disabled = true;
-    status.textContent = error.message;
+    clearTicketTool("cover17", error.message);
   }
 }
 
 async function copyCover17Lines() {
-  if (!cover17Text) return;
-  const status = document.getElementById("cover17Status");
-  const previous = status.textContent;
-  try {
-    await writeClipboardText(cover17Text);
-    status.textContent = `已複製17注。${previous}`;
-  } catch (error) {
-    const field = document.getElementById("cover17Output");
-    field.focus();
-    field.select();
-    status.textContent = "無法自動複製，已選取注項，可手動複製。";
-  }
+  await copyTicketToolLines("cover17");
 }
 
 function downloadCover17Lines() {
-  if (!cover17Text) return;
-  const blob = new Blob([cover17Text], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "mark6-cover17.txt";
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadTicketToolLines("cover17");
 }
 
 let rangeCoverLines = [];
@@ -3127,69 +3588,40 @@ function clearRangeCover() {
   closeNumberPopover();
   rangeCoverLines = [];
   rangeCoverText = "";
-  document.getElementById("rangeCoverOutput").value = "";
-  document.getElementById("rangeCoverPreview").innerHTML = "";
-  document.getElementById("rangeCoverStatus").textContent = "";
-  document.getElementById("rangeCoverCopy").disabled = true;
-  document.getElementById("rangeCoverDownload").disabled = true;
+  clearTicketTool("rangeCover");
   updateRangeCoverHint();
 }
 
 function generateRangeCover() {
-  const status = document.getElementById("rangeCoverStatus");
   try {
     const pool = parseRangeCoverPool(document.getElementById("rangeCoverPool").value);
     const limits = rangeCoverLimits(pool);
     const built = buildRangeCover(pool, readRangeCoverDraws(limits));
-    rangeCoverLines = built.lines;
-    rangeCoverText = built.lines.map(line => line.join(",")).join("\n");
-    document.getElementById("rangeCoverOutput").value = rangeCoverText;
-    document.getElementById("rangeCoverPreview").innerHTML = built.lines.map((line, index) =>
-      `<div class="mb-2"><div class="small text-secondary">第${index + 1}注 · ${built.roles[index]}</div><div class="d-flex flex-wrap gap-1">${line.map(number => numCell(number, true)).join("")}</div></div>`
-    ).join("");
     const leftoverText = built.leftovers.length
       ? `首輪${built.limits.blocks}注不重覆，未用 ${built.leftovers.join(",")}。這${built.leftovers.length}個各自配5個：${built.fillers.join(",")}。`
       : `首輪${built.limits.blocks}注已不重覆覆蓋全部號碼。`;
-    status.textContent = `已生成${built.lines.length}注，${built.limits.count}個號碼全部至少出現一次。${leftoverText}`;
-    document.getElementById("rangeCoverCopy").disabled = false;
-    document.getElementById("rangeCoverDownload").disabled = false;
+    const state = TICKET_TOOL_STATE.rangeCover;
+    state.rawLines = built.lines;
+    state.roles = built.roles;
+    state.poolCount = built.limits.count;
+    state.baseStatus = `已生成${built.lines.length}注，${built.limits.count}個號碼全部至少出現一次。${leftoverText}`;
+    refreshTicketToolOutput("rangeCover");
   } catch (error) {
     rangeCoverLines = [];
     rangeCoverText = "";
-    document.getElementById("rangeCoverOutput").value = "";
-    document.getElementById("rangeCoverPreview").innerHTML = "";
-    document.getElementById("rangeCoverCopy").disabled = true;
-    document.getElementById("rangeCoverDownload").disabled = true;
-    status.textContent = error.message;
+    clearTicketTool("rangeCover", error.message);
   }
 }
 
 async function copyRangeCoverLines() {
-  if (!rangeCoverText) return;
-  const status = document.getElementById("rangeCoverStatus");
-  const previous = status.textContent;
-  try {
-    await writeClipboardText(rangeCoverText);
-    status.textContent = `已複製${rangeCoverLines.length}注。${previous}`;
-  } catch (error) {
-    const field = document.getElementById("rangeCoverOutput");
-    field.focus();
-    field.select();
-    status.textContent = "無法自動複製，已選取注項，可手動複製。";
-  }
+  await copyTicketToolLines("rangeCover");
 }
 
 function downloadRangeCoverLines() {
-  if (!rangeCoverText) return;
-  const blob = new Blob([rangeCoverText], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "mark6-range-cover.txt";
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadTicketToolLines("rangeCover");
 }
 
+initTicketFilterControls();
 loadJson();
 updateRangeCoverHint();
 </script>
