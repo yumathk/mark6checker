@@ -78,6 +78,12 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
 .ball-wave-R { background-color: #ea868f; }
 .ball-wave-B { background-color: #6ea8fe; }
 .ball-wave-G { background-color: #75b798; }
+.wave-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.35rem; }
+.wave-pill { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; padding: 0.3rem 0.35rem; border-radius: 6px; font-weight: 600; font-size: 0.9rem; border: 1px solid; color: #f8f9fa; cursor: pointer; }
+.wave-pill-R { border-color: #ea868f; background: rgba(234, 134, 143, 0.16); }
+.wave-pill-B { border-color: #6ea8fe; background: rgba(110, 168, 254, 0.16); }
+.wave-pill-G { border-color: #75b798; background: rgba(117, 183, 152, 0.16); }
+.wave-pill.picked { outline: 2px solid #ffc107; background: #ffe082; color: #212529; }
 @media (max-width: 991.98px) {
   .table { font-size: 0.75rem; }
   .table th, .table td { padding: 0.2rem; white-space: nowrap; }
@@ -95,6 +101,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top">
   <div class="container-fluid">
     <span class="navbar-brand">估算</span>
+    <button type="button" class="btn btn-sm btn-outline-light me-auto me-lg-2" onclick="openBallWaveModal()" title="查看 1–49 紅藍綠波對照表">波色表</button>
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navMenu" aria-controls="navMenu" aria-expanded="false" aria-label="選單">
       <span class="navbar-toggler-icon"></span>
     </button>
@@ -495,6 +502,24 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
   </section>
 </main>
 
+<div class="modal fade" id="ballWaveModal" tabindex="-1" aria-labelledby="ballWaveTitle" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="ballWaveTitle">1–49 紅／藍／綠波對照表</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+      </div>
+      <div class="modal-body">
+        <div id="ballWaveStatus" class="small text-secondary mb-2" role="status" aria-live="polite">點擊號碼可查看屬性並在頁面高亮；亦可複製各波色全部號碼。</div>
+        <div class="small fw-bold mb-1">1–49 順序對照（7×7）</div>
+        <div id="ballWaveGrid" class="wave-grid mb-3"></div>
+        <div class="small fw-bold mb-2">按波色分組</div>
+        <div id="ballWaveGroups" class="d-flex flex-column gap-2"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="monthlyChartModal" tabindex="-1" aria-labelledby="monthlyChartTitle" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-lg-down">
     <div class="modal-content">
@@ -539,6 +564,58 @@ const BALL_WAVE_GROUPS = {
   B: new Set([3, 4, 9, 10, 14, 15, 20, 25, 26, 31, 32, 36, 37, 41, 42, 47, 48]),
   G: new Set([5, 6, 11, 16, 17, 21, 22, 27, 28, 33, 38, 39, 43, 44, 49])
 };
+const BALL_WAVE_META = {
+  R: { name: "紅波", list: [...BALL_WAVE_GROUPS.R].sort((a, b) => a - b) },
+  B: { name: "藍波", list: [...BALL_WAVE_GROUPS.B].sort((a, b) => a - b) },
+  G: { name: "綠波", list: [...BALL_WAVE_GROUPS.G].sort((a, b) => a - b) }
+};
+
+function renderBallWaveModal() {
+  const grid = document.getElementById("ballWaveGrid");
+  const groups = document.getElementById("ballWaveGroups");
+  if (!grid || !groups) return;
+  const pillHtml = number => {
+    const wave = ballWaveOf(number);
+    const active = number === selected;
+    return `<button type="button" class="wave-pill wave-pill-${wave}${active ? " picked" : ""}" data-number="${number}" aria-pressed="${active}" title="${number}：${BALL_WAVE_META[wave].name}" onclick="selectBallWaveNumber(${number})">${waveDot(number)}${number}</button>`;
+  };
+  grid.innerHTML = Array.from({ length: 49 }, (_, index) => pillHtml(index + 1)).join("");
+  groups.innerHTML = ["R", "B", "G"].map(wave => {
+    const meta = BALL_WAVE_META[wave];
+    return `<div class="border border-secondary-subtle rounded p-2"><div class="d-flex align-items-center justify-content-between gap-2 mb-1"><strong class="small">${waveDot(meta.list[0])}${meta.name}（${meta.list.length}個）</strong><button type="button" class="btn btn-sm btn-outline-light py-0 px-2" onclick="copyBallWaveGroup('${wave}')">複製${meta.name}</button></div><div class="d-flex flex-wrap gap-1">${meta.list.map(pillHtml).join("")}</div></div>`;
+  }).join("");
+}
+
+function selectBallWaveNumber(number) {
+  pick(number);
+  const status = document.getElementById("ballWaveStatus");
+  if (!status) return;
+  const wave = BALL_WAVE_META[ballWaveOf(number)].name;
+  const parity = number % 2 === 1 ? "單" : "雙";
+  const size = number <= 24 ? "小(1–24)" : "大(25–49)";
+  status.textContent = `號碼 ${number}：${wave} · ${parity}數 · ${size} · 尾數 ${number % 10}`;
+}
+
+async function copyBallWaveGroup(wave) {
+  const meta = BALL_WAVE_META[wave];
+  const status = document.getElementById("ballWaveStatus");
+  if (!meta || !status) return;
+  const text = meta.list.join(",");
+  try {
+    await writeClipboardText(text);
+    status.textContent = `已複製${meta.name}（${meta.list.length}個）：${text}`;
+  } catch (error) {
+    status.textContent = `無法自動複製，請手動複製${meta.name}：${text}`;
+  }
+}
+
+function openBallWaveModal() {
+  closeNumberPopover();
+  renderBallWaveModal();
+  const modal = document.getElementById("ballWaveModal");
+  if (modal) bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
 function ballWaveOf(number) {
   if (BALL_WAVE_GROUPS.R.has(number)) return "R";
   if (BALL_WAVE_GROUPS.B.has(number)) return "B";
@@ -670,7 +747,7 @@ function numCell(number, withPopover = false, withWave = false) {
   return `<button class="numbtn${picked}" data-number="${number}" aria-pressed="${number === selected}" onclick="pick(${number})${popoverAction}">${withWave ? waveDot(number) : ""}${number}</button>`;
 }
 function applySelection() {
-  document.querySelectorAll(".numbtn[data-number], .due-chip[data-number]").forEach(button => {
+  document.querySelectorAll(".numbtn[data-number], .due-chip[data-number], .wave-pill[data-number]").forEach(button => {
     const active = Number(button.dataset.number) === selected;
     button.classList.toggle("picked", active);
     button.setAttribute("aria-pressed", String(active));
@@ -2302,7 +2379,7 @@ function showNumberPopover(button, number) {
 }
 
 document.addEventListener("click", event => {
-  if (event.target.closest(".numbtn, .due-chip, .popover")) return;
+  if (event.target.closest(".numbtn, .due-chip, .popover, .wave-pill, #ballWaveModal")) return;
   clearSelection();
   closeNumberPopover();
 });
@@ -3423,8 +3500,11 @@ function initTicketFilterControls() {
   Object.entries(TICKET_TOOL_STATE).forEach(([tool, cfg]) => {
     const mount = document.getElementById(cfg.ids.mount);
     if (!mount) return;
+    const summaryNote = tool === "wheel"
+      ? "形態與避熱門篩選（只過濾已生成注項，不改機率）"
+      : "形態與避熱門篩選（生成時會優先湊出符合條件的注項，並即時過濾；不改機率）";
     mount.innerHTML = `<details class="border border-secondary-subtle rounded p-2">
-      <summary class="small">形態與避熱門篩選（只過濾已生成注項，不改機率）</summary>
+      <summary class="small">${summaryNote}</summary>
       <div class="d-flex flex-wrap align-items-end gap-2 mt-2">
         <div>
           <label for="${tool}FilterOdd" class="form-label small mb-0">奇數</label>
@@ -3530,6 +3610,92 @@ function matchesTicketFilter(shape, filter) {
   return true;
 }
 
+function ticketFilterPenalty(line, filter) {
+  if (!filter || !filter.active) return 0;
+  const shape = mainLineShape(line);
+  let penalty = 0;
+  if (filter.odd === "2-4") {
+    if (shape.odd < 2) penalty += (2 - shape.odd) * 10;
+    else if (shape.odd > 4) penalty += (shape.odd - 4) * 10;
+  } else if (filter.odd === "3") {
+    penalty += Math.abs(shape.odd - 3) * 10;
+  }
+  if (filter.low === "2-4") {
+    if (shape.low < 2) penalty += (2 - shape.low) * 10;
+    else if (shape.low > 4) penalty += (shape.low - 4) * 10;
+  } else if (filter.low === "3") {
+    penalty += Math.abs(shape.low - 3) * 10;
+  }
+  if (filter.sumMin !== null && shape.sum < filter.sumMin) penalty += (filter.sumMin - shape.sum) * 0.25;
+  if (filter.sumMax !== null && shape.sum > filter.sumMax) penalty += (shape.sum - filter.sumMax) * 0.25;
+  if (filter.minTails > 0 && shape.tails < filter.minTails) penalty += (filter.minTails - shape.tails) * 4;
+  if (filter.maxConsec !== null && shape.consec > filter.maxConsec) penalty += (shape.consec - filter.maxConsec) * 6;
+  if (filter.minOver31 > 0 && shape.over31 < filter.minOver31) penalty += (filter.minOver31 - shape.over31) * 8;
+  return penalty;
+}
+
+function optimizeTicketPartition(pool, lineCount, filter, forbiddenKeys = null) {
+  const lines = chunkSix(pool.slice(0, lineCount * 6));
+  const unused = pool.slice(lineCount * 6);
+  if (!filter || !filter.active || lines.length === 0) return { lines, unused };
+  const pens = lines.map(line => ticketFilterPenalty(line, filter));
+  const blocked = key => (forbiddenKeys && forbiddenKeys.has(key));
+  for (let step = 0; step < 2500; step++) {
+    const bad = [];
+    for (let idx = 0; idx < pens.length; idx++) if (pens[idx] > 0) bad.push(idx);
+    if (!bad.length) break;
+    const i = bad[Math.floor(Math.random() * bad.length)];
+    const a = Math.floor(Math.random() * 6);
+    if (unused.length && Math.random() < 0.35) {
+      const u = Math.floor(Math.random() * unused.length);
+      const li = [...lines[i]];
+      const oldVal = li[a];
+      li[a] = unused[u];
+      li.sort((x, y) => x - y);
+      const ki = li.join(",");
+      if (blocked(ki) || lines.some((other, idx) => idx !== i && other.join(",") === ki)) continue;
+      const pi = ticketFilterPenalty(li, filter);
+      if (pi < pens[i] || (pi === pens[i] && Math.random() < 0.25)) {
+        lines[i] = li;
+        pens[i] = pi;
+        unused[u] = oldVal;
+      }
+    } else if (lines.length >= 2) {
+      const j = Math.floor(Math.random() * lines.length);
+      if (i === j) continue;
+      const b = Math.floor(Math.random() * 6);
+      const li = [...lines[i]];
+      const lj = [...lines[j]];
+      [li[a], lj[b]] = [lj[b], li[a]];
+      li.sort((x, y) => x - y);
+      lj.sort((x, y) => x - y);
+      const ki = li.join(",");
+      const kj = lj.join(",");
+      if (ki === kj || blocked(ki) || blocked(kj) || lines.some((other, idx) => idx !== i && idx !== j && (other.join(",") === ki || other.join(",") === kj))) continue;
+      const pi = ticketFilterPenalty(li, filter);
+      const pj = ticketFilterPenalty(lj, filter);
+      if (pi + pj < pens[i] + pens[j] || (pi + pj === pens[i] + pens[j] && Math.random() < 0.25)) {
+        lines[i] = li;
+        lines[j] = lj;
+        pens[i] = pi;
+        pens[j] = pj;
+      }
+    }
+  }
+  return { lines, unused };
+}
+
+function scoreTicketBatch(lines, filter) {
+  let matched = 0;
+  let totalPenalty = 0;
+  for (const line of lines) {
+    const p = ticketFilterPenalty(line, filter);
+    if (p === 0) matched++;
+    totalPenalty += p;
+  }
+  return { matched, totalPenalty };
+}
+
 function ticketShapeLabel(shape) {
   return `${shape.odd}奇${shape.even}偶 · ${shape.low}小${shape.high}大 · 和${shape.sum} · ${shape.tails}尾 · ${shape.consec}連 · >31:${shape.over31} · 紅${shape.mainWaves.R}/藍${shape.mainWaves.B}/綠${shape.mainWaves.G}`;
 }
@@ -3582,7 +3748,9 @@ function refreshTicketToolOutput(tool) {
     }).join("");
   const coveredCount = new Set(state.lines.flat()).size;
   const filterNote = filter.active
-    ? `【形態篩選：保留 ${kept.length}/${state.rawLines.length} 注，覆蓋 ${coveredCount}/${state.poolCount} 個號碼；篩除注項可能破壞原本覆蓋保證】`
+    ? (kept.length === state.rawLines.length
+      ? `【已套用形態篩選：全部 ${kept.length}/${state.rawLines.length} 注皆符合，完整保留 ${coveredCount}/${state.poolCount} 個號碼覆蓋】`
+      : `【形態篩選：保留 ${kept.length}/${state.rawLines.length} 注，覆蓋 ${coveredCount}/${state.poolCount} 個號碼；篩除注項可能破壞原本覆蓋保證】`)
     : "";
   document.getElementById(state.ids.status).textContent = `${filterNote}${state.baseStatus}`;
   document.getElementById(state.ids.copy).disabled = state.lines.length === 0;
@@ -3953,19 +4121,58 @@ function chunkSix(numbers) {
   return lines;
 }
 
-function buildCover17() {
+function pickBestFillerGroup(seeded, available, filter, existingKeys, tries = 60) {
+  const seedCount = seeded.length;
+  let best = null;
+  let bestPenalty = Infinity;
+  const attempts = filter && filter.active ? tries : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const fillers = shuffleNumbers(available).slice(0, 5 * seedCount);
+    const seedLines = seeded.map((number, index) => [number, ...fillers.slice(index * 5, index * 5 + 5)].sort((first, second) => first - second));
+    const keys = new Set(existingKeys);
+    if (seedLines.some(line => new Set(line).size !== 6 || keys.has(line.join(",")) || !keys.add(line.join(",")))) continue;
+    if (!filter || !filter.active) return { fillers, seedLines, penalty: 0 };
+    const totalPenalty = seedLines.reduce((sum, line) => sum + ticketFilterPenalty(line, filter), 0);
+    if (totalPenalty < bestPenalty) {
+      bestPenalty = totalPenalty;
+      best = { fillers, seedLines, penalty: totalPenalty };
+      if (totalPenalty === 0) break;
+    }
+  }
+  return best;
+}
+
+function buildCover17Once(filter = null) {
   const all = Array.from({ length: 49 }, (_, index) => index + 1);
   const shuffled = shuffleNumbers(all);
-  const unusedFirst = shuffled[48];
-  const firstLines = chunkSix(shuffled.slice(0, 48));
-  const randomFive = shuffleNumbers(shuffled.slice(0, 48)).slice(0, 5).sort((first, second) => first - second);
+  const round1 = optimizeTicketPartition(shuffled, 8, filter);
+  const firstLines = round1.lines;
+  const unusedFirst = round1.unused[0];
+  const firstPool = all.filter(number => number !== unusedFirst);
+  const pickedFive = pickBestFillerGroup([unusedFirst], firstPool, filter, [], 80);
+  const randomFive = pickedFive ? pickedFive.fillers.sort((a, b) => a - b) : shuffleNumbers(firstPool).slice(0, 5).sort((a, b) => a - b);
   const ninth = [...randomFive, unusedFirst].sort((first, second) => first - second);
   const excluded = new Set(randomFive);
   const fortyFour = shuffleNumbers(all.filter(number => !excluded.has(number)));
-  const unusedPair = fortyFour.slice(42).sort((first, second) => first - second);
-  const middleLines = chunkSix(fortyFour.slice(0, 42));
+  const round2 = optimizeTicketPartition(fortyFour, 7, filter);
+  const middleLines = round2.lines;
+  const unusedPair = [...round2.unused].sort((first, second) => first - second);
   const unusedSet = new Set(unusedPair);
-  const randomFour = shuffleNumbers(all.filter(number => !unusedSet.has(number))).slice(0, 4).sort((first, second) => first - second);
+  const other47 = all.filter(number => !unusedSet.has(number));
+  let randomFour = shuffleNumbers(other47).slice(0, 4).sort((a, b) => a - b);
+  if (filter && filter.active) {
+    let bestP = Infinity;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const candFour = shuffleNumbers(other47).slice(0, 4).sort((a, b) => a - b);
+      const candLine = [...unusedPair, ...candFour].sort((a, b) => a - b);
+      const p = ticketFilterPenalty(candLine, filter);
+      if (p < bestP) {
+        bestP = p;
+        randomFour = candFour;
+        if (p === 0) break;
+      }
+    }
+  }
   const last = [...unusedPair, ...randomFour].sort((first, second) => first - second);
   const lines = [...firstLines, ninth, ...middleLines, last];
   const roles = [
@@ -3988,9 +4195,25 @@ function buildCover17() {
   return { lines, roles, unusedFirst, randomFive, unusedPair, randomFour };
 }
 
+function buildCover17(filter = null) {
+  if (!filter || !filter.active) return buildCover17Once(null);
+  let best = null;
+  let bestScore = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const built = buildCover17Once(filter);
+    const score = scoreTicketBatch(built.lines, filter);
+    if (!best || score.matched > bestScore.matched || (score.matched === bestScore.matched && score.totalPenalty < bestScore.totalPenalty)) {
+      best = built;
+      bestScore = score;
+      if (score.matched === built.lines.length) break;
+    }
+  }
+  return best;
+}
+
 function generateCover17() {
   try {
-    const built = buildCover17();
+    const built = buildCover17(readTicketFilter("cover17"));
     const state = TICKET_TOOL_STATE.cover17;
     state.rawLines = built.lines;
     state.roles = built.roles;
@@ -4036,15 +4259,16 @@ function rangeCoverLineKey(line) {
   return line.join(",");
 }
 
-function tryRangeCoverRound(working, fullPool, budget, seen) {
+function tryRangeCoverRound(working, fullPool, budget, seen, filter = null) {
   if (working.length < 6 || budget < 1) return null;
   const blocks = Math.floor(working.length / 6);
   const remainder = working.length % 6;
   if (blocks < 1) return null;
   const shuffled = shuffleNumbers(working);
   const disjointCount = Math.min(blocks, budget);
-  const lines = chunkSix(shuffled.slice(0, disjointCount * 6));
-  const roles = lines.map(() => `${shuffled.slice(0, blocks * 6).length}個不重覆`);
+  const part = optimizeTicketPartition(shuffled, disjointCount, filter, seen);
+  const lines = part.lines;
+  const roles = lines.map(() => `${blocks * 6}個不重覆`);
   const keys = new Set(seen);
   if (lines.some(line => keys.has(rangeCoverLineKey(line)) || !keys.add(rangeCoverLineKey(line)))) return null;
   if (disjointCount < blocks || lines.length >= budget) {
@@ -4053,27 +4277,26 @@ function tryRangeCoverRound(working, fullPool, budget, seen) {
   if (remainder === 0) {
     return { lines, roles, leftovers: [], fillers: [], nextPool: [...fullPool], complete: true };
   }
-  const leftovers = shuffled.slice(blocks * 6);
+  const leftovers = part.unused;
   const seedCount = Math.min(remainder, budget - lines.length);
   if (seedCount < 1) return { lines, roles, leftovers: [], fillers: [], nextPool: [...fullPool], complete: false };
   const seeded = leftovers.slice(0, seedCount);
   const excluded = new Set(seedCount === remainder ? leftovers : seeded);
   const available = fullPool.filter(number => !excluded.has(number));
   if (available.length < 5 * seedCount) return null;
-  const fillers = shuffleNumbers(available).slice(0, 5 * seedCount);
-  const seedLines = seeded.map((number, index) => [number, ...fillers.slice(index * 5, index * 5 + 5)].sort((first, second) => first - second));
-  if (seedLines.some(line => new Set(line).size !== 6 || keys.has(rangeCoverLineKey(line)) || !keys.add(rangeCoverLineKey(line)))) return null;
-  seedLines.forEach(line => {
+  const picked = pickBestFillerGroup(seeded, available, filter, keys, 60);
+  if (!picked) return null;
+  picked.seedLines.forEach(line => {
     lines.push(line);
     roles.push("未用1個 + 5個");
   });
   const finishedSeeds = seedCount === remainder;
-  const consumed = new Set(finishedSeeds ? [...leftovers, ...fillers] : []);
+  const consumed = new Set(finishedSeeds ? [...leftovers, ...picked.fillers] : []);
   return {
     lines,
     roles,
     leftovers: seeded,
-    fillers,
+    fillers: picked.fillers,
     nextPool: finishedSeeds ? fullPool.filter(number => !consumed.has(number)) : [...fullPool],
     complete: finishedSeeds
   };
@@ -4092,7 +4315,7 @@ function readRangeCoverDraws(limits) {
   return Number(raw);
 }
 
-function buildRangeCover(pool, lineCount) {
+function buildRangeCoverOnce(pool, lineCount, filter = null) {
   const limits = rangeCoverLimits(pool);
   if (!Number.isInteger(lineCount) || lineCount < 1 || lineCount > 60) throw new Error("注數必須是1至60的整數");
   if (lineCount * 6 < limits.count) throw new Error(`${lineCount}注最多有${lineCount * 6}個位置，不能包含${limits.count}個號碼`);
@@ -4110,7 +4333,7 @@ function buildRangeCover(pool, lineCount) {
     if (working.length < 6) working = [...pool];
     let round = null;
     for (let attempt = 0; attempt < 80 && !round; attempt++) {
-      round = tryRangeCoverRound(working, pool, lineCount - lines.length, seen);
+      round = tryRangeCoverRound(working, pool, lineCount - lines.length, seen, filter);
     }
     if (!round) throw new Error("不能再產生不重覆的注項");
     round.lines.forEach((line, index) => {
@@ -4128,6 +4351,22 @@ function buildRangeCover(pool, lineCount) {
   if (new Set(lines.map(rangeCoverLineKey)).size !== lines.length) throw new Error("有注項重覆");
   if (new Set(lines.flat()).size !== pool.length) throw new Error("未能包含範圍內全部號碼");
   return { lines, roles, limits, leftovers: [...first.leftovers].sort((first, second) => first - second), fillers: [...first.fillers].sort((first, second) => first - second) };
+}
+
+function buildRangeCover(pool, lineCount, filter = null) {
+  if (!filter || !filter.active) return buildRangeCoverOnce(pool, lineCount, null);
+  let best = null;
+  let bestScore = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const built = buildRangeCoverOnce(pool, lineCount, filter);
+    const score = scoreTicketBatch(built.lines, filter);
+    if (!best || score.matched > bestScore.matched || (score.matched === bestScore.matched && score.totalPenalty < bestScore.totalPenalty)) {
+      best = built;
+      bestScore = score;
+      if (score.matched === built.lines.length) break;
+    }
+  }
+  return best;
 }
 
 function updateRangeCoverHint() {
@@ -4154,7 +4393,7 @@ function generateRangeCover() {
   try {
     const pool = parseRangeCoverPool(document.getElementById("rangeCoverPool").value);
     const limits = rangeCoverLimits(pool);
-    const built = buildRangeCover(pool, readRangeCoverDraws(limits));
+    const built = buildRangeCover(pool, readRangeCoverDraws(limits), readTicketFilter("rangeCover"));
     const leftoverText = built.leftovers.length
       ? `首輪${built.limits.blocks}注不重覆，未用 ${built.leftovers.join(",")}。這${built.leftovers.length}個各自配5個：${built.fillers.join(",")}。`
       : `首輪${built.limits.blocks}注已不重覆覆蓋全部號碼。`;
