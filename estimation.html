@@ -211,6 +211,9 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
       <select id="shapeScope" class="form-select form-select-sm" style="width: auto" onchange="renderShape()">
         <option value="all" selected>全部已載入期數</option>
         <option value="30">最新 30 期</option>
+        <option value="60">最新 60 期</option>
+        <option value="90">最新 90 期</option>
+        <option value="120">最新 120 期</option>
       </select>
     </div>
     <div id="shapeStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
@@ -3035,7 +3038,8 @@ function renderShape() {
     return;
   }
   const scope = document.getElementById("shapeScope")?.value || "all";
-  const shown = scope === "30" ? draws : full;
+  const scopeLimit = Number(scope);
+  const shown = Number.isInteger(scopeLimit) && scopeLimit > 0 ? full.slice(0, scopeLimit) : full;
   const shapes = shown.map(result => ({ result, ...drawShape(result) }));
   const total = shapes.length;
   const theories = shapeTheories();
