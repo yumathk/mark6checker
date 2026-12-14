@@ -232,7 +232,17 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
 
   <section id="audit" class="d-none" data-panel="audit">
     <h1 class="h5">隨機性檢定與頻率管制圖</h1>
-    <p class="small text-secondary mb-2">對已載入的全部開獎結果執行卡方（χ²）均勻性、形態配適度與序列自相關檢定，並繪製 1–49 總出現次數 ±2σ 管制圖。多項同時檢定時偶有單項 p &lt; 0.05 屬正常隨機波動。</p>
+    <p class="small text-secondary mb-2">對開獎結果執行卡方（χ²）均勻性、形態配適度與序列自相關檢定，並繪製 1–49 總出現次數 ±2σ 管制圖。多項同時檢定時偶有單項 p &lt; 0.05 屬正常隨機波動。</p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <label for="auditScope" class="form-label small mb-0">檢定範圍</label>
+      <select id="auditScope" class="form-select form-select-sm" style="width: auto" onchange="renderAudit()">
+        <option value="all" selected>全部已載入期數</option>
+        <option value="30">最新 30 期</option>
+        <option value="60">最新 60 期</option>
+        <option value="90">最新 90 期</option>
+        <option value="120">最新 120 期</option>
+      </select>
+    </div>
     <div id="auditStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div class="table-responsive mb-3">
       <table id="auditTable" class="table table-sm table-bordered align-middle text-center mb-0"></table>
@@ -3022,6 +3032,12 @@ function renderShapeSumChart() {
   }));
 }
 
+function slicedByScope(selectId) {
+  const scope = document.getElementById(selectId)?.value || "all";
+  const scopeLimit = Number(scope);
+  return Number.isInteger(scopeLimit) && scopeLimit > 0 ? full.slice(0, scopeLimit) : full;
+}
+
 function renderShape() {
   const status = document.getElementById("shapeStatus");
   const summaryBox = document.getElementById("shapeSummary");
@@ -3037,9 +3053,7 @@ function renderShape() {
     destroyChartBox("shapeSum");
     return;
   }
-  const scope = document.getElementById("shapeScope")?.value || "all";
-  const scopeLimit = Number(scope);
-  const shown = Number.isInteger(scopeLimit) && scopeLimit > 0 ? full.slice(0, scopeLimit) : full;
+  const shown = slicedByScope("shapeScope");
   const shapes = shown.map(result => ({ result, ...drawShape(result) }));
   const total = shapes.length;
   const theories = shapeTheories();
@@ -3279,16 +3293,17 @@ function renderAudit() {
   const statusBox = document.getElementById("auditStatus");
   const table = document.getElementById("auditTable");
   if (!statusBox || !table) return;
-  if (full.length < 5) {
-    statusBox.textContent = full.length ? `需要最少 5 期結果進行隨機檢定；目前 ${full.length} 期。` : "尚未讀取結果。";
+  const shown = slicedByScope("auditScope");
+  if (shown.length < 5) {
+    statusBox.textContent = shown.length ? `需要最少 5 期結果進行隨機檢定；目前 ${shown.length} 期。` : "尚未讀取結果。";
     table.innerHTML = "";
     auditFreqChartPayload = null;
     destroyChartBox("auditFreq");
     return;
   }
 
-  const N = full.length;
-  const chrono = [...full].reverse();
+  const N = shown.length;
+  const chrono = [...shown].reverse();
   const theories = shapeTheories();
   const allCounts = Array(50).fill(0);
   const specCounts = Array(50).fill(0);
@@ -3414,7 +3429,7 @@ function renderAudit() {
   ];
 
   const passCount = tests.filter(test => test.p >= 0.05).length;
-  statusBox.textContent = `已檢定 ${N} 期：${passCount}/${tests.length} 項指標符合隨機期望（p ≥ 0.05）。${passCount === tests.length ? "整體未見系統性偏差。" : "個別項目 p < 0.05 可能是多項檢定下的正常波動，可持續觀察新期數變化。"}`;
+  statusBox.textContent = `已檢定 ${N} 期（${chrono[0].date} 至 ${chrono[N - 1].date}）：${passCount}/${tests.length} 項指標符合隨機期望（p ≥ 0.05）。${passCount === tests.length ? "整體未見系統性偏差。" : "個別項目 p < 0.05 可能是多項檢定下的正常波動，可持續觀察新期數變化。"}${expSpec < 5 ? "（較短期數下特別號等期望次數 < 5，χ² 僅作參考）" : ""}`;
 
   const head = `<thead><tr><th scope="col">檢定項目</th><th scope="col">統計量</th><th scope="col">p 值</th><th scope="col">結論</th><th scope="col" class="text-start">說明</th></tr></thead>`;
   const body = tests.map(test => {
@@ -3429,7 +3444,7 @@ function renderAudit() {
     exp: expAll,
     low2,
     high2,
-    statusText: `全部 ${N} 期（${chrono[0].date} 至 ${chrono[N - 1].date}）：紅柱代表落在 ±2σ [${low2.toFixed(1)}, ${high2.toFixed(1)}] 以外`
+    statusText: `${N} 期（${chrono[0].date} 至 ${chrono[N - 1].date}）：紅柱代表落在 ±2σ [${low2.toFixed(1)}, ${high2.toFixed(1)}] 以外`
   };
   renderAuditFreqChart();
 }
