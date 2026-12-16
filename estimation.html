@@ -483,9 +483,22 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
       <button type="button" class="btn btn-primary btn-sm" onclick="generateCover17()">隨機生成</button>
       <button id="cover17Copy" type="button" class="btn btn-outline-secondary btn-sm" onclick="copyCover17Lines()" disabled>複製全部注項</button>
       <button id="cover17Download" type="button" class="btn btn-outline-secondary btn-sm" onclick="downloadCover17Lines()" disabled>下載 txt</button>
+      <button id="cover17AddCompare" type="button" class="btn btn-outline-warning btn-sm" onclick="appendCover17Compare()" disabled>加入對照（避開重複）</button>
     </div>
     <div id="cover17Status" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div id="cover17FilterMount" class="mb-2"></div>
+    <details id="cover17CompareDetails" class="border border-secondary-subtle rounded p-2 mb-2">
+      <summary class="small">對照／避開已生成的注項（貼上第 1…N 組 17 注以檢查或避開重複）</summary>
+      <div class="mt-2">
+        <label for="cover17CompareInput" class="form-label small mb-1">已有注項（每行一注，6 個 1–49 號碼）</label>
+        <textarea id="cover17CompareInput" class="form-control form-control-sm font-monospace mb-2" rows="5" placeholder="貼上已生成的注項（例如 1,2,3,4,5,6），按「隨機生成」時會自動避開，並即時檢查是否重複。" oninput="checkCover17Duplicates()"></textarea>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <button id="cover17AddCompareInner" type="button" class="btn btn-sm btn-outline-warning" onclick="appendCover17Compare()" disabled>累積加入目前注項</button>
+          <button id="cover17ClearCompare" type="button" class="btn btn-sm btn-outline-secondary" onclick="clearCover17Compare()">清空對照</button>
+          <span id="cover17CompareStatus" class="small text-secondary" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+    </details>
     <div id="cover17Preview" class="mb-2"></div>
     <label class="visually-hidden" for="cover17Output">17注，每行一注</label>
     <textarea id="cover17Output" class="form-control form-control-sm font-monospace" rows="17" readonly></textarea>
@@ -3730,6 +3743,7 @@ function clearTicketTool(tool, statusText = "") {
   document.getElementById(state.ids.preview).innerHTML = "";
   document.getElementById(state.ids.copy).disabled = true;
   document.getElementById(state.ids.download).disabled = true;
+  if (tool === "cover17") syncCover17CompareButtons();
   document.getElementById(state.ids.status).textContent = statusText;
 }
 
@@ -3774,6 +3788,7 @@ function refreshTicketToolOutput(tool) {
   document.getElementById(state.ids.status).textContent = `${filterNote}${state.baseStatus}`;
   document.getElementById(state.ids.copy).disabled = state.lines.length === 0;
   document.getElementById(state.ids.download).disabled = state.lines.length === 0;
+  if (tool === "cover17") checkCover17Duplicates();
 }
 
 async function copyTicketToolLines(tool) {
@@ -4161,37 +4176,144 @@ function pickBestFillerGroup(seeded, available, filter, existingKeys, tries = 60
   return best;
 }
 
-function buildCover17Once(filter = null) {
+function parseCover17CompareLines(text) {
+  const validKeys = new Set();
+  const invalidLines = [];
+  let totalValid = 0;
+  let internalDuplicates = 0;
+  const rows = String(text || "").split(/\r?\n/);
+  rows.forEach((raw, idx) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const parts = trimmed.split(/[,，、\s]+/).filter(Boolean);
+    const nums = parts.map(Number);
+    if (parts.length !== 6 || parts.some(p => !/^\d+$/.test(p)) || nums.some(n => !Number.isInteger(n) || n < 1 || n > 49) || new Set(nums).size !== 6) {
+      invalidLines.push(idx + 1);
+      return;
+    }
+    totalValid++;
+    const key = [...nums].sort((a, b) => a - b).join(",");
+    if (validKeys.has(key)) internalDuplicates++;
+    else validKeys.add(key);
+  });
+  return { validKeys, totalValid, internalDuplicates, invalidLines };
+}
+
+function syncCover17CompareButtons() {
+  const empty = cover17Lines.length === 0;
+  const btn = document.getElementById("cover17AddCompare");
+  const innerBtn = document.getElementById("cover17AddCompareInner");
+  if (btn) btn.disabled = empty;
+  if (innerBtn) innerBtn.disabled = empty;
+}
+
+function checkCover17Duplicates() {
+  syncCover17CompareButtons();
+  const input = document.getElementById("cover17CompareInput");
+  const status = document.getElementById("cover17CompareStatus");
+  if (!input || !status) return;
+  const parsed = parseCover17CompareLines(input.value);
+  if (!parsed.totalValid && !parsed.invalidLines.length) {
+    status.className = "small text-secondary";
+    status.textContent = "";
+    return;
+  }
+  const invalidNote = parsed.invalidLines.length ? `（已略過第 ${parsed.invalidLines.slice(0, 5).join(",")} 行等 ${parsed.invalidLines.length} 行格式不符）` : "";
+  const dupNote = parsed.internalDuplicates ? `，對照框內自身重複 ${parsed.internalDuplicates} 注` : "";
+  const base = `對照框共 ${parsed.totalValid} 注（不重複 ${parsed.validKeys.size} 注${dupNote}）${invalidNote}`;
+  if (!cover17Lines.length) {
+    status.className = "small text-secondary";
+    status.textContent = base;
+    return;
+  }
+  const overlaps = [];
+  cover17Lines.forEach((line, idx) => {
+    const key = line.join(",");
+    if (parsed.validKeys.has(key)) overlaps.push(`第${idx + 1}注 (${key})`);
+  });
+  if (overlaps.length) {
+    status.className = "small down";
+    status.textContent = `${base}｜發現 ${overlaps.length} 注重複：${overlaps.join("、")}`;
+  } else {
+    status.className = "small up";
+    status.textContent = `${base}｜與目前 ${cover17Lines.length} 注完全無重複（0/${cover17Lines.length}）`;
+  }
+}
+
+function appendCover17Compare() {
+  if (!cover17Text) return;
+  const input = document.getElementById("cover17CompareInput");
+  const details = document.getElementById("cover17CompareDetails");
+  if (!input) return;
+  const existing = input.value.trim();
+  input.value = existing ? `${existing}\n${cover17Text}` : cover17Text;
+  if (details) details.open = true;
+  checkCover17Duplicates();
+}
+
+function clearCover17Compare() {
+  const input = document.getElementById("cover17CompareInput");
+  if (input) input.value = "";
+  checkCover17Duplicates();
+}
+
+function buildCover17Once(filter = null, excludedKeys = null) {
   const all = Array.from({ length: 49 }, (_, index) => index + 1);
-  const shuffled = shuffleNumbers(all);
-  const round1 = optimizeTicketPartition(shuffled, 8, filter);
-  const firstLines = round1.lines;
-  const unusedFirst = round1.unused[0];
-  const firstPool = all.filter(number => number !== unusedFirst);
-  const pickedFive = pickBestFillerGroup([unusedFirst], firstPool, filter, [], 80);
-  const randomFive = pickedFive ? pickedFive.fillers.sort((a, b) => a - b) : shuffleNumbers(firstPool).slice(0, 5).sort((a, b) => a - b);
-  const ninth = [...randomFive, unusedFirst].sort((first, second) => first - second);
-  const excluded = new Set(randomFive);
-  const fortyFour = shuffleNumbers(all.filter(number => !excluded.has(number)));
-  const round2 = optimizeTicketPartition(fortyFour, 7, filter);
-  const middleLines = round2.lines;
-  const unusedPair = [...round2.unused].sort((first, second) => first - second);
-  const unusedSet = new Set(unusedPair);
-  const other47 = all.filter(number => !unusedSet.has(number));
-  let randomFour = shuffleNumbers(other47).slice(0, 4).sort((a, b) => a - b);
-  if (filter && filter.active) {
-    let bestP = Infinity;
-    for (let attempt = 0; attempt < 80; attempt++) {
-      const candFour = shuffleNumbers(other47).slice(0, 4).sort((a, b) => a - b);
-      const candLine = [...unusedPair, ...candFour].sort((a, b) => a - b);
-      const p = ticketFilterPenalty(candLine, filter);
-      if (p < bestP) {
-        bestP = p;
-        randomFour = candFour;
-        if (p === 0) break;
-      }
+  const blocked = excludedKeys && excludedKeys.size ? excludedKeys : null;
+  let firstLines = null;
+  let unusedFirst = null;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const shuffled = shuffleNumbers(all);
+    const round1 = optimizeTicketPartition(shuffled, 8, filter, blocked);
+    if (!blocked || !round1.lines.some(line => blocked.has(line.join(",")))) {
+      firstLines = round1.lines;
+      unusedFirst = round1.unused[0];
+      break;
     }
   }
+  if (!firstLines) throw new Error("第1–8注無法避開已有注項");
+  const firstPool = all.filter(number => number !== unusedFirst);
+  const pickedFive = pickBestFillerGroup([unusedFirst], firstPool, filter, blocked ? [...blocked] : [], 80);
+  if (!pickedFive) throw new Error("第9注無法避開已有注項");
+  const randomFive = [...pickedFive.fillers].sort((a, b) => a - b);
+  const ninth = [...randomFive, unusedFirst].sort((first, second) => first - second);
+  const prevKeys = new Set([...(blocked || []), ...firstLines.map(line => line.join(",")), ninth.join(",")]);
+  const excluded = new Set(randomFive);
+  const pool44 = all.filter(number => !excluded.has(number));
+  let middleLines = null;
+  let unusedPair = null;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const fortyFour = shuffleNumbers(pool44);
+    const round2 = optimizeTicketPartition(fortyFour, 7, filter, prevKeys);
+    if (!round2.lines.some(line => prevKeys.has(line.join(",")))) {
+      middleLines = round2.lines;
+      unusedPair = [...round2.unused].sort((first, second) => first - second);
+      break;
+    }
+  }
+  if (!middleLines) throw new Error("第10–16注無法避開已有注項");
+  const unusedSet = new Set(unusedPair);
+  const other47 = all.filter(number => !unusedSet.has(number));
+  const usedKeys = new Set([...prevKeys, ...middleLines.map(line => line.join(","))]);
+  let randomFour = null;
+  let bestP = Infinity;
+  const fourTries = filter && filter.active ? 80 : 30;
+  for (let attempt = 0; attempt < fourTries; attempt++) {
+    const candFour = shuffleNumbers(other47).slice(0, 4).sort((a, b) => a - b);
+    const candLine = [...unusedPair, ...candFour].sort((a, b) => a - b);
+    if (usedKeys.has(candLine.join(","))) continue;
+    if (!filter || !filter.active) {
+      randomFour = candFour;
+      break;
+    }
+    const p = ticketFilterPenalty(candLine, filter);
+    if (p < bestP) {
+      bestP = p;
+      randomFour = candFour;
+      if (p === 0) break;
+    }
+  }
+  if (!randomFour) throw new Error("第17注無法避開重複注項");
   const last = [...unusedPair, ...randomFour].sort((first, second) => first - second);
   const lines = [...firstLines, ninth, ...middleLines, last];
   const roles = [
@@ -4210,16 +4332,17 @@ function buildCover17Once(filter = null) {
   if (!last.includes(unusedPair[0]) || !last.includes(unusedPair[1]) || randomFour.some(number => unusedSet.has(number))) {
     throw new Error("第17注未能用上2個未用號碼");
   }
+  if (new Set(lines.map(line => line.join(","))).size !== 17) throw new Error("17注存在重複注項");
   if (new Set(lines.flat()).size !== 49) throw new Error("未能包含全部49個號碼");
   return { lines, roles, unusedFirst, randomFive, unusedPair, randomFour };
 }
 
-function buildCover17(filter = null) {
-  if (!filter || !filter.active) return buildCover17Once(null);
+function buildCover17(filter = null, excludedKeys = null) {
+  if (!filter || !filter.active) return buildCover17Once(null, excludedKeys);
   let best = null;
   let bestScore = null;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const built = buildCover17Once(filter);
+    const built = buildCover17Once(filter, excludedKeys);
     const score = scoreTicketBatch(built.lines, filter);
     if (!best || score.matched > bestScore.matched || (score.matched === bestScore.matched && score.totalPenalty < bestScore.totalPenalty)) {
       best = built;
@@ -4232,7 +4355,9 @@ function buildCover17(filter = null) {
 
 function generateCover17() {
   try {
-    const built = buildCover17(readTicketFilter("cover17"));
+    const compareInput = document.getElementById("cover17CompareInput");
+    const excludedKeys = compareInput ? parseCover17CompareLines(compareInput.value).validKeys : null;
+    const built = buildCover17(readTicketFilter("cover17"), excludedKeys);
     const state = TICKET_TOOL_STATE.cover17;
     state.rawLines = built.lines;
     state.roles = built.roles;
