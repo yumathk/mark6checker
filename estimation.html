@@ -84,6 +84,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
 .wave-pill-B { border-color: #6ea8fe; background: rgba(110, 168, 254, 0.16); }
 .wave-pill-G { border-color: #75b798; background: rgba(117, 183, 152, 0.16); }
 .wave-pill.picked { outline: 2px solid #ffc107; background: #ffe082; color: #212529; }
+.compare-count-low { border-color: #c29ffa !important; background-color: rgba(194, 159, 250, 0.14) !important; }
 @media (max-width: 991.98px) {
   .table { font-size: 0.75rem; }
   .table th, .table td { padding: 0.2rem; white-space: nowrap; }
@@ -497,6 +498,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
           <button id="cover17ClearCompare" type="button" class="btn btn-sm btn-outline-secondary" onclick="clearCover17Compare()">清空對照</button>
           <span id="cover17CompareStatus" class="small text-secondary" role="status" aria-live="polite"></span>
         </div>
+        <div id="cover17CompareStats" class="small mt-2"></div>
       </div>
     </details>
     <div id="cover17Preview" class="mb-2"></div>
@@ -4178,6 +4180,7 @@ function pickBestFillerGroup(seeded, available, filter, existingKeys, tries = 60
 
 function parseCover17CompareLines(text) {
   const validKeys = new Set();
+  const validLines = [];
   const invalidLines = [];
   let totalValid = 0;
   let internalDuplicates = 0;
@@ -4192,11 +4195,108 @@ function parseCover17CompareLines(text) {
       return;
     }
     totalValid++;
-    const key = [...nums].sort((a, b) => a - b).join(",");
+    const sorted = [...nums].sort((a, b) => a - b);
+    validLines.push(sorted);
+    const key = sorted.join(",");
     if (validKeys.has(key)) internalDuplicates++;
     else validKeys.add(key);
   });
-  return { validKeys, totalValid, internalDuplicates, invalidLines };
+  return { validKeys, validLines, totalValid, internalDuplicates, invalidLines };
+}
+
+function renderCover17CompareStats(validLines) {
+  const box = document.getElementById("cover17CompareStats");
+  if (!box) return;
+  if (!validLines.length) {
+    box.innerHTML = "";
+    return;
+  }
+  const counts = Array(50).fill(0);
+  const waves = { R: 0, B: 0, G: 0 };
+  let odd = 0;
+  let low = 0;
+  let over31 = 0;
+  let sumTotal = 0;
+  validLines.forEach(line => {
+    line.forEach(number => {
+      counts[number]++;
+      waves[ballWaveOf(number)]++;
+      if (number % 2 === 1) odd++;
+      if (number <= 24) low++;
+      if (number > 31) over31++;
+      sumTotal += number;
+    });
+  });
+  const totalBalls = validLines.length * 6;
+  const ballVals = counts.slice(1);
+  const covered = ballVals.filter(c => c > 0).length;
+  const minC = Math.min(...ballVals);
+  const maxC = Math.max(...ballVals);
+  const avgC = totalBalls / 49;
+  const pct = count => (count / totalBalls * 100).toFixed(1);
+  const nonzeroVals = ballVals.filter(c => c > 0);
+  const lowTarget = minC > 0 ? minC : (nonzeroVals.length ? Math.min(...nonzeroVals) : 0);
+  let overlapHtml = "";
+  if (validLines.length >= 2) {
+    const pairCounts = Array(7).fill(0);
+    const lineSets = Array.from({ length: 7 }, () => new Set());
+    const overlapPairs = [];
+    for (let i = 0; i < validLines.length; i++) {
+      const a = validLines[i];
+      for (let j = i + 1; j < validLines.length; j++) {
+        const b = validLines[j];
+        let p = 0;
+        let q = 0;
+        const common = [];
+        while (p < 6 && q < 6) {
+          if (a[p] === b[q]) { common.push(a[p]); p++; q++; }
+          else if (a[p] < b[q]) p++;
+          else q++;
+        }
+        const shared = common.length;
+        pairCounts[shared]++;
+        if (shared >= 3) {
+          lineSets[shared].add(i);
+          lineSets[shared].add(j);
+          overlapPairs.push({ i, j, common });
+        }
+      }
+    }
+    overlapPairs.sort((left, right) => right.common.length - left.common.length || left.i - right.i || left.j - right.j);
+    const totalPairs = validLines.length * (validLines.length - 1) / 2;
+    const fmt = k => `${pairCounts[k]} 對（${lineSets[k].size} 注）`;
+    const highExamples = overlapPairs.filter(pair => pair.common.length >= 4).slice(0, 5)
+      .map(pair => `第${pair.i + 1}與${pair.j + 1}注(${pair.common.length}碼)`);
+    const highNote = highExamples.length ? ` · 例如 ${highExamples.join("、")}` : "";
+    let detailHtml = "";
+    if (overlapPairs.length) {
+      const maxShown = 120;
+      const shownPairs = overlapPairs.slice(0, maxShown);
+      const rows = shownPairs.map(pair => {
+        const cls = pair.common.length >= 4 ? "text-warning" : "text-secondary";
+        const nums = pair.common.map(n => numCell(n, true, true)).join(" ");
+        return `<div><span class="${cls}">第 ${pair.i + 1} 注 與 第 ${pair.j + 1} 注（${pair.common.length} 碼）</span>：${nums}</div>`;
+      }).join("");
+      const extraNote = overlapPairs.length > maxShown ? `<div class="text-secondary mt-1">僅顯示前 ${maxShown} 對（共 ${overlapPairs.length} 對）。</div>` : "";
+      detailHtml = `<details class="mt-1"><summary class="text-secondary" style="cursor:pointer">查看重複注項明細（共 ${overlapPairs.length} 對）</summary><div class="mt-1 ps-2 border-start border-secondary-subtle">${rows}${extraNote}</div></details>`;
+    }
+    overlapHtml = `<div class="text-secondary" title="統計每兩注之間剛好有幾個相同號碼">注間相同號碼（共 ${totalPairs.toLocaleString("zh-HK")} 對）：3 碼 ${fmt(3)} · 4 碼 ${fmt(4)} · 5 碼 ${fmt(5)}${pairCounts[6] ? ` · 6 碼全同 ${fmt(6)}` : ""}${highNote}</div>${detailHtml}`;
+  }
+  const badges = Array.from({ length: 49 }, (_, idx) => {
+    const number = idx + 1;
+    const c = counts[number];
+    const cls = c === 0
+      ? "border-secondary opacity-50"
+      : maxC > lowTarget
+        ? (c === maxC ? "border-warning" : c === lowTarget ? "compare-count-low" : "border-secondary-subtle")
+        : "border-secondary-subtle";
+    return `<span class="badge text-bg-dark border ${cls} d-inline-flex align-items-center gap-1">${numCell(number, true, true)}<small class="text-secondary">${c}</small></span>`;
+  }).join("");
+  box.innerHTML = `<div class="text-secondary">涵蓋號碼：<strong>${covered}/49</strong>（每號 ${minC}–${maxC} 次，平均 ${avgC.toFixed(1)} 次；黃框最多／淺紫最少）｜平均和值 <strong>${(sumTotal / validLines.length).toFixed(1)}</strong></div>`
+    + `<div class="text-secondary">波色（共 ${totalBalls} 球）：${waveDot(1)}紅 ${waves.R}（${pct(waves.R)}%／理論34.7%） · ${waveDot(3)}藍 ${waves.B}（${pct(waves.B)}%／理論34.7%） · ${waveDot(5)}綠 ${waves.G}（${pct(waves.G)}%／理論30.6%）</div>`
+    + `<div class="text-secondary">結構分佈：單/雙 ${pct(odd)}% / ${pct(totalBalls - odd)}% · 小(1–24)/大 ${pct(low)}% / ${pct(totalBalls - low)}% · &gt;31 佔比 ${pct(over31)}%（理論36.7%）</div>`
+    + overlapHtml
+    + `<div class="d-flex flex-wrap gap-1 mt-2">${badges}</div>`;
 }
 
 function syncCover17CompareButtons() {
@@ -4213,6 +4313,7 @@ function checkCover17Duplicates() {
   const status = document.getElementById("cover17CompareStatus");
   if (!input || !status) return;
   const parsed = parseCover17CompareLines(input.value);
+  renderCover17CompareStats(parsed.validLines);
   if (!parsed.totalValid && !parsed.invalidLines.length) {
     status.className = "small text-secondary";
     status.textContent = "";
