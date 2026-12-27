@@ -279,6 +279,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
       </div>
       <div id="historyStatus" class="small text-secondary mt-2">點擊號碼可在所有期數中高亮，並查看統計。搜尋後只顯示包含該號碼的日期。</div>
     </div>
+    <div id="historyCompanions" class="mb-2 d-none"></div>
     <div class="table-responsive history-table-scroll">
       <table id="historyTable" class="table table-sm table-striped table-bordered align-middle text-center mb-0"></table>
     </div>
@@ -692,6 +693,7 @@ const copyPicked = new Set();
 let pairPage = 1;
 let numberPopover = null;
 let intervalCache = [];
+let companionCache = [];
 let generatedNumberGroups = [];
 let monthlySummary = [];
 let monthlyEstimate = null;
@@ -1046,6 +1048,7 @@ function loadJsonFile(input) {
 
 function render() {
   intervalCache = [];
+  companionCache = [];
   forecastData = null;
   renderMonthly();
   renderFollowupHits("next");
@@ -2390,6 +2393,50 @@ function closeNumberPopover() {
   numberPopover = null;
 }
 
+function companionStatsFor(number) {
+  if (companionCache[number]) return companionCache[number];
+  const counts = Array(50).fill(0);
+  let total = 0;
+  full.forEach(result => {
+    const unique = [...new Set(ballsOf(result))];
+    if (!unique.includes(number)) return;
+    total++;
+    unique.forEach(ball => {
+      if (ball !== number) counts[ball]++;
+    });
+  });
+  const baseRate = 6 / 48;
+  const expected = total * baseRate;
+  const sd = Math.sqrt(total * baseRate * (1 - baseRate));
+  const partners = [];
+  for (let partner = 1; partner <= 49; partner++) {
+    if (partner === number) continue;
+    const count = counts[partner];
+    const rate = total ? count / total : 0;
+    const z = sd > 0 ? (count - expected) / sd : 0;
+    partners.push({ number: partner, count, rate, z });
+  }
+  partners.sort((first, second) => second.count - first.count || first.number - second.number);
+  const sigCount = partners.filter(partner => Math.abs(partner.z) >= 1.96).length;
+  const stats = { number, total, baseRate, expected, partners, sigCount };
+  companionCache[number] = stats;
+  return stats;
+}
+
+function companionPopoverHtml(number, limit = 5) {
+  if (!full.length) return "";
+  const stats = companionStatsFor(number);
+  if (!stats.total) return `<div class="mt-1 small text-secondary">常同出夥伴：尚無紀錄</div>`;
+  const top = stats.partners.filter(partner => partner.count > 0).slice(0, limit);
+  if (!top.length) return `<div class="mt-1 small text-secondary">常同出夥伴：尚無紀錄</div>`;
+  const items = top.map(partner => {
+    const pct = (partner.rate * 100).toFixed(1);
+    const zClass = partner.z >= 1.96 ? "up" : partner.z <= -1.96 ? "down" : "";
+    return `${waveDot(partner.number)}<strong>${partner.number}</strong> ${partner.count}次 (<span class="${zClass}">${pct}%, z=${formatSignedZ(partner.z)}</span>)`;
+  }).join("<br>");
+  return `<div class="mt-1 pt-1 border-top border-secondary-subtle">常同出前${top.length}名 <span class="text-secondary small">（共 ${stats.total} 期 · 基準 12.5%）</span>：<div class="small mt-1">${items}</div></div>`;
+}
+
 function showNumberPopover(button, number) {
   const sameButton = numberPopover && numberPopover.button === button;
   closeNumberPopover();
@@ -2406,7 +2453,8 @@ function showNumberPopover(button, number) {
     `<div>近15 / 前15：<strong>${row.c15} / ${row.prev}</strong></div>` +
     `<div>變化：<strong class="${direction(row.change)}">${signed(row.change)}</strong></div>` +
     `<div>活躍度：<strong>${row.weight}</strong></div>` +
-    `<div>判斷：<strong>${verdictFor(row)}</strong></div>`;
+    `<div>判斷：<strong>${verdictFor(row)}</strong></div>` +
+    companionPopoverHtml(number);
   const instance = new bootstrap.Popover(button, {
     title: `號碼 ${number}`,
     content,
@@ -2773,6 +2821,34 @@ function renderGapHazard() {
   renderHazardChart();
 }
 
+function renderHistoryCompanions(filter) {
+  const box = document.getElementById("historyCompanions");
+  if (!box) return;
+  if (!full.length || filter.state !== "number") {
+    box.innerHTML = "";
+    box.classList.add("d-none");
+    return;
+  }
+  const stats = companionStatsFor(filter.number);
+  box.classList.remove("d-none");
+  if (!stats.total) {
+    box.innerHTML = `<div class="border rounded p-2 small text-secondary">號碼 ${filter.number} 尚未在已載入期數中出現，無法統計同出夥伴。</div>`;
+    return;
+  }
+  const renderList = list => list.map(partner => {
+    const pct = (partner.rate * 100).toFixed(1);
+    const zClass = partner.z >= 1.96 ? "up" : partner.z <= -1.96 ? "down" : "text-secondary";
+    return `<span class="d-inline-flex align-items-center gap-1 me-2 mb-1">${numCell(partner.number, true, true)}<span>${partner.count}次 <span class="${zClass}">(${pct}%, z=${formatSignedZ(partner.z)})</span></span></span>`;
+  }).join("");
+  const topList = stats.partners.slice(0, 10);
+  const lowList = [...stats.partners].sort((first, second) => first.count - second.count || first.number - second.number).slice(0, 5);
+  box.innerHTML = `<div class="border rounded p-2 small">` +
+    `<div class="mb-1"><strong>號碼 ${filter.number} 同出夥伴統計</strong> <span class="text-secondary">（共 ${stats.total} 期，含正選＋特別號；其餘 48 碼隨機同出基準 12.5%＝平均 ${stats.expected.toFixed(1)} 次。共 ${stats.sigCount} 碼 |z| ≥ 1.96；同時比較 48 碼時，純隨機平均亦會有約 2.4 碼落在此區間，只供觀察非預測。）</span></div>` +
+    `<div class="mb-1"><span class="text-secondary me-1">最常同出（前10）：</span><span class="d-inline-flex flex-wrap align-items-center">${renderList(topList)}</span></div>` +
+    `<div><span class="text-secondary me-1">最少同出（前5）：</span><span class="d-inline-flex flex-wrap align-items-center">${renderList(lowList)}</span></div>` +
+    `</div>`;
+}
+
 function renderHistory() {
   const table = document.getElementById("historyTable");
   const status = document.getElementById("historyStatus");
@@ -2784,6 +2860,7 @@ function renderHistory() {
     document.getElementById("historyRepeat").innerHTML = "";
     const hazard = document.getElementById("historyHazard");
     if (hazard) hazard.innerHTML = "";
+    renderHistoryCompanions({ state: "all" });
     return;
   }
   closeNumberPopover();
@@ -2792,6 +2869,7 @@ function renderHistory() {
   renderRepeats();
   renderGapHazard();
   const filter = historyFilterNumber();
+  renderHistoryCompanions(filter);
   const shown = full.map((result, index) => ({ result, index })).filter(({ result }) => {
     if (filter.state !== "number") return true;
     return ballsOf(result).includes(filter.number);
