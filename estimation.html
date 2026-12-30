@@ -86,6 +86,10 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
 .wave-pill-G { border-color: #75b798; background: rgba(117, 183, 152, 0.16); }
 .wave-pill.picked { outline: 2px solid #ffc107; background: #ffe082; color: #212529; }
 .compare-count-low { border-color: #c29ffa !important; background-color: rgba(194, 159, 250, 0.14) !important; }
+.audit-scope-btn { border-color: var(--scope-color); color: #adb5bd; background: transparent; opacity: 0.65; }
+.audit-scope-btn:hover { color: #f8f9fa; opacity: 0.9; }
+.btn-check:checked + .audit-scope-btn { background: var(--scope-bg); border-color: var(--scope-color); color: #f8f9fa; font-weight: 600; opacity: 1; box-shadow: inset 0 0 0 1px var(--scope-color); }
+.audit-scope-swatch { display: inline-block; width: 0.65rem; height: 0.65rem; border-radius: 2px; border: 1px solid var(--scope-color); background: var(--scope-bg); vertical-align: middle; margin-right: 0.3rem; }
 @media (max-width: 991.98px) {
   .table { font-size: 0.75rem; }
   .table th, .table td { padding: 0.2rem; white-space: nowrap; }
@@ -216,6 +220,7 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
         <option value="60">最新 60 期</option>
         <option value="90">最新 90 期</option>
         <option value="120">最新 120 期</option>
+        <option value="240">最新 240 期</option>
       </select>
     </div>
     <div id="shapeStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
@@ -236,14 +241,22 @@ main.container-fluid { min-width: 0; overflow-x: clip; }
     <h1 class="h5">隨機性檢定與頻率管制圖</h1>
     <p class="small text-secondary mb-2">對開獎結果執行卡方（χ²）均勻性、形態配適度與序列自相關檢定，並繪製 1–49 總出現次數 ±2σ 管制圖。多項同時檢定時偶有單項 p &lt; 0.05 屬正常隨機波動。</p>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <label for="auditScope" class="form-label small mb-0">檢定範圍</label>
-      <select id="auditScope" class="form-select form-select-sm" style="width: auto" onchange="renderAudit()">
-        <option value="all" selected>全部已載入期數</option>
-        <option value="30">最新 30 期</option>
-        <option value="60">最新 60 期</option>
-        <option value="90">最新 90 期</option>
-        <option value="120">最新 120 期</option>
-      </select>
+      <span class="small mb-0">檢定範圍</span>
+      <div id="auditScopeControls" class="d-flex flex-wrap align-items-center gap-1" role="group" aria-label="檢定範圍顯示切換">
+        <input type="checkbox" class="btn-check" id="auditScope30" value="30" autocomplete="off" checked onchange="renderAudit()">
+        <label class="btn btn-sm audit-scope-btn" for="auditScope30" style="--scope-color:#ea868f; --scope-bg:rgba(234, 134, 143, 0.42)"><span class="audit-scope-swatch"></span>最新 30 期</label>
+        <input type="checkbox" class="btn-check" id="auditScope60" value="60" autocomplete="off" checked onchange="renderAudit()">
+        <label class="btn btn-sm audit-scope-btn" for="auditScope60" style="--scope-color:#fd7e14; --scope-bg:rgba(253, 126, 20, 0.40)"><span class="audit-scope-swatch"></span>最新 60 期</label>
+        <input type="checkbox" class="btn-check" id="auditScope90" value="90" autocomplete="off" checked onchange="renderAudit()">
+        <label class="btn btn-sm audit-scope-btn" for="auditScope90" style="--scope-color:#ffc107; --scope-bg:rgba(255, 193, 7, 0.35)"><span class="audit-scope-swatch"></span>最新 90 期</label>
+        <input type="checkbox" class="btn-check" id="auditScope120" value="120" autocomplete="off" checked onchange="renderAudit()">
+        <label class="btn btn-sm audit-scope-btn" for="auditScope120" style="--scope-color:#75b798; --scope-bg:rgba(117, 183, 152, 0.38)"><span class="audit-scope-swatch"></span>最新 120 期</label>
+        <input type="checkbox" class="btn-check" id="auditScope240" value="240" autocomplete="off" checked onchange="renderAudit()">
+        <label class="btn btn-sm audit-scope-btn" for="auditScope240" style="--scope-color:#c29ffa; --scope-bg:rgba(194, 159, 250, 0.36)"><span class="audit-scope-swatch"></span>最新 240 期</label>
+        <input type="checkbox" class="btn-check" id="auditScopeAll" value="all" autocomplete="off" checked onchange="renderAudit()">
+        <label class="btn btn-sm audit-scope-btn" for="auditScopeAll" style="--scope-color:#6ea8fe; --scope-bg:rgba(110, 168, 254, 0.35)"><span class="audit-scope-swatch"></span>全部已載入期數</label>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setAllAuditScopes(true)">全選</button>
     </div>
     <div id="auditStatus" class="small text-secondary mb-2" role="status" aria-live="polite"></div>
     <div class="table-responsive mb-3">
@@ -3337,78 +3350,113 @@ function twoSidedNormalP(z) {
   return Math.max(0, Math.min(1, erfcApprox(Math.abs(z) / Math.SQRT2)));
 }
 
-function renderAuditFreqChart() {
-  renderChartBox("auditFreq", "auditFreqChart", "auditFreqChartStatus", auditFreqChartPayload, payload => ({
-    type: "bar",
-    data: {
-      labels: payload.labels,
-      datasets: [
-        {
-          label: "總出現次數",
-          data: payload.counts,
-          backgroundColor: payload.counts.map(c => (c < payload.low2 || c > payload.high2) ? "rgba(234, 134, 143, 0.85)" : "rgba(110, 168, 254, 0.65)"),
-          borderColor: payload.counts.map(c => (c < payload.low2 || c > payload.high2) ? "#ea868f" : "#6ea8fe"),
-          borderWidth: 1,
-          order: 3
-        },
-        {
-          type: "line",
-          label: `理論期望 (${payload.exp.toFixed(1)})`,
-          data: payload.labels.map(() => payload.exp),
-          borderColor: "#ffc107",
-          borderDash: [5, 5],
-          borderWidth: 1.5,
-          pointRadius: 0,
-          order: 1
-        },
-        {
-          type: "line",
-          label: `+2σ (${payload.high2.toFixed(1)})`,
-          data: payload.labels.map(() => payload.high2),
-          borderColor: "rgba(234, 134, 143, 0.7)",
-          borderDash: [3, 3],
-          borderWidth: 1,
-          pointRadius: 0,
-          order: 2
-        },
-        {
-          type: "line",
-          label: `-2σ (${payload.low2.toFixed(1)})`,
-          data: payload.labels.map(() => payload.low2),
-          borderColor: "rgba(234, 134, 143, 0.7)",
-          borderDash: [3, 3],
-          borderWidth: 1,
-          pointRadius: 0,
-          order: 2
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: { mode: "index", intersect: false },
-      plugins: { legend: { labels: { color: "#dee2e6" } } },
-      scales: {
-        x: { ticks: { color: "#adb5bd", autoSkip: false, font: { size: 10 } }, grid: { color: "#343a40" } },
-        y: { beginAtZero: true, ticks: { color: "#adb5bd" }, grid: { color: "#343a40" } }
-      }
-    }
-  }));
+const AUDIT_SCOPES = [
+  { key: "30", id: "auditScope30", limit: 30, label: "最新 30 期", shortLabel: "30期", bg: "rgba(234, 134, 143, 0.50)", border: "#ea868f", order: 2 },
+  { key: "60", id: "auditScope60", limit: 60, label: "最新 60 期", shortLabel: "60期", bg: "rgba(253, 126, 20, 0.45)", border: "#fd7e14", order: 3 },
+  { key: "90", id: "auditScope90", limit: 90, label: "最新 90 期", shortLabel: "90期", bg: "rgba(255, 193, 7, 0.40)", border: "#ffc107", order: 4 },
+  { key: "120", id: "auditScope120", limit: 120, label: "最新 120 期", shortLabel: "120期", bg: "rgba(117, 183, 152, 0.40)", border: "#75b798", order: 5 },
+  { key: "240", id: "auditScope240", limit: 240, label: "最新 240 期", shortLabel: "240期", bg: "rgba(194, 159, 250, 0.36)", border: "#c29ffa", order: 6 },
+  { key: "all", id: "auditScopeAll", limit: null, label: "全部已載入期數", shortLabel: "全部", bg: "rgba(110, 168, 254, 0.35)", border: "#6ea8fe", order: 7 }
+];
+
+function activeAuditScopes() {
+  const checked = AUDIT_SCOPES.filter(scope => {
+    const input = document.getElementById(scope.id);
+    return input ? input.checked : true;
+  });
+  return checked;
 }
 
-function renderAudit() {
-  const statusBox = document.getElementById("auditStatus");
-  const table = document.getElementById("auditTable");
-  if (!statusBox || !table) return;
-  const shown = slicedByScope("auditScope");
-  if (shown.length < 5) {
-    statusBox.textContent = shown.length ? `需要最少 5 期結果進行隨機檢定；目前 ${shown.length} 期。` : "尚未讀取結果。";
-    table.innerHTML = "";
-    auditFreqChartPayload = null;
-    destroyChartBox("auditFreq");
-    return;
-  }
+function setAllAuditScopes(enabled) {
+  AUDIT_SCOPES.forEach(scope => {
+    const input = document.getElementById(scope.id);
+    if (input) input.checked = enabled;
+  });
+  renderAudit();
+}
 
+function renderAuditFreqChart() {
+  renderChartBox("auditFreq", "auditFreqChart", "auditFreqChartStatus", auditFreqChartPayload, payload => {
+    const ref = payload.reference;
+    const barDatasets = payload.series.map(item => ({
+      label: item.key === "all" ? `全部 (${item.N}期)` : (item.N === item.limit ? `近 ${item.N} 期` : `近 ${item.limit} 期 (共${item.N}期)`),
+      data: item.counts,
+      backgroundColor: item.bg,
+      borderColor: item.border,
+      borderWidth: 1.5,
+      grouped: false,
+      barPercentage: 0.88,
+      categoryPercentage: 0.86,
+      order: item.order,
+      _auditMeta: item
+    }));
+    const refDatasets = ref ? [
+      {
+        type: "line",
+        label: `理論期望 (${ref.shortLabel}: ${ref.exp.toFixed(1)})`,
+        data: payload.labels.map(() => ref.exp),
+        borderColor: "#ffc107",
+        borderDash: [5, 5],
+        borderWidth: 1.5,
+        pointRadius: 0,
+        order: 1
+      },
+      {
+        type: "line",
+        label: `+2σ (${ref.shortLabel}: ${ref.high2.toFixed(1)})`,
+        data: payload.labels.map(() => ref.high2),
+        borderColor: "rgba(234, 134, 143, 0.75)",
+        borderDash: [3, 3],
+        borderWidth: 1,
+        pointRadius: 0,
+        order: 1
+      },
+      {
+        type: "line",
+        label: `-2σ (${ref.shortLabel}: ${ref.low2.toFixed(1)})`,
+        data: payload.labels.map(() => ref.low2),
+        borderColor: "rgba(234, 134, 143, 0.75)",
+        borderDash: [3, 3],
+        borderWidth: 1,
+        pointRadius: 0,
+        order: 1
+      }
+    ] : [];
+    return {
+      type: "bar",
+      data: {
+        labels: payload.labels,
+        datasets: [...barDatasets, ...refDatasets]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { labels: { color: "#dee2e6" } },
+          tooltip: {
+            callbacks: {
+              title: items => items.length ? `號碼 ${items[0].label}` : "",
+              label: ctx => {
+                const meta = ctx.dataset._auditMeta;
+                if (!meta) return ctx.dataset.label;
+                const val = ctx.parsed.y;
+                const out = val < meta.low2 || val > meta.high2;
+                return `${ctx.dataset.label}：${val} 次（期望 ${meta.exp.toFixed(1)}, ±2σ [${meta.low2.toFixed(1)}, ${meta.high2.toFixed(1)}]${out ? " · 區間外" : ""}）`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: { stacked: false, ticks: { color: "#adb5bd", autoSkip: false, font: { size: 10 } }, grid: { color: "#343a40" } },
+          y: { stacked: false, beginAtZero: true, ticks: { color: "#adb5bd" }, grid: { color: "#343a40" } }
+        }
+      }
+    };
+  });
+}
+
+function computeAuditScope(shown) {
   const N = shown.length;
   const chrono = [...shown].reverse();
   const theories = shapeTheories();
@@ -3501,57 +3549,139 @@ function renderAudit() {
       name: "1–49 總出現均勻性（7球）",
       stat: `χ² = ${chi2All.toFixed(2)} (df=48)`,
       p: pAll,
+      shortNote: `期望 ${expAll.toFixed(1)} · 區間外 ${outside2.length}/49 個`,
       note: `期望 ${expAll.toFixed(1)} 次，±2σ [${low2.toFixed(1)}, ${high2.toFixed(1)}]；區間外 ${outside2.length}/49 個${outside2.length ? `：${outside2.join("、")}` : ""}（理論約 2.2 個）`
     },
     {
       name: "特別號均勻性（單獨 1 球）",
       stat: `χ² = ${chi2Spec.toFixed(2)} (df=48)`,
       p: pSpec,
+      shortNote: `期望 ${expSpec.toFixed(2)} · 實測 ${minSpec}–${maxSpec} 次`,
       note: `期望 ${expSpec.toFixed(2)} 次；實測最少 ${minSpec} 次、最多 ${maxSpec} 次`
     },
     {
       name: "紅／藍／綠波（7球）",
       stat: `χ² = ${chi2Wave.toFixed(2)} (df=2)`,
       p: pWave,
+      shortNote: `${(waveCounts.R / waveTotal * 100).toFixed(1)}% / ${(waveCounts.B / waveTotal * 100).toFixed(1)}% / ${(waveCounts.G / waveTotal * 100).toFixed(1)}%`,
       note: `實測 ${(waveCounts.R / waveTotal * 100).toFixed(1)}% / ${(waveCounts.B / waveTotal * 100).toFixed(1)}% / ${(waveCounts.G / waveTotal * 100).toFixed(1)}%（理論 34.7% / 34.7% / 30.6%）`
     },
     {
       name: "奇偶比配適度（正選 6 個）",
       stat: `χ² = ${oddTest.chi2.toFixed(2)} (df=4)`,
       p: oddTest.p,
+      shortNote: "分組比較 ≤1奇 至 ≥5奇",
       note: "分組比較 ≤1奇、2奇、3奇、4奇、≥5奇 與 6/49 理論比例"
     },
     {
       name: "大小比配適度（1–24／25–49）",
       stat: `χ² = ${lowTest.chi2.toFixed(2)} (df=4)`,
       p: lowTest.p,
+      shortNote: "分組比較 ≤1小 至 ≥5小",
       note: "分組比較 ≤1小、2小、3小、4小、≥5小 與 6/49 理論比例"
     },
     {
       name: "和值序列自相關（lag-1）",
       stat: `r = ${r1 >= 0 ? "+" : ""}${r1.toFixed(3)} (z=${formatSignedZ(zAuto)})`,
       p: pAuto,
+      shortNote: `相鄰重覆 ${meanRepeat.toFixed(3)} 個`,
       note: `相鄰兩期（7球）平均重覆 ${meanRepeat.toFixed(3)} 個（理論 1.000）`
     }
   ];
 
   const passCount = tests.filter(test => test.p >= 0.05).length;
-  statusBox.textContent = `已檢定 ${N} 期（${chrono[0].date} 至 ${chrono[N - 1].date}）：${passCount}/${tests.length} 項指標符合隨機期望（p ≥ 0.05）。${passCount === tests.length ? "整體未見系統性偏差。" : "個別項目 p < 0.05 可能是多項檢定下的正常波動，可持續觀察新期數變化。"}${expSpec < 5 ? "（較短期數下特別號等期望次數 < 5，χ² 僅作參考）" : ""}`;
-
-  const head = `<thead><tr><th scope="col">檢定項目</th><th scope="col">統計量</th><th scope="col">p 值</th><th scope="col">結論</th><th scope="col" class="text-start">說明</th></tr></thead>`;
-  const body = tests.map(test => {
-    const verdict = test.p < 0.01 ? ["顯著偏離 (p&lt;0.01)", "down"] : test.p < 0.05 ? ["輕微波動 (p&lt;0.05)", "text-warning"] : ["符合隨機", "up"];
-    return `<tr><th scope="row">${test.name}</th><td>${test.stat}</td><td>${test.p.toFixed(4)}</td><td class="${verdict[1]}">${verdict[0]}</td><td class="text-start small text-secondary">${test.note}</td></tr>`;
-  }).join("");
-  table.innerHTML = head + `<tbody>${body}</tbody>`;
-
-  auditFreqChartPayload = {
-    labels: Array.from({ length: 49 }, (_, i) => String(i + 1)),
-    counts: Array.from({ length: 49 }, (_, i) => allCounts[i + 1]),
-    exp: expAll,
+  return {
+    N,
+    fromDate: chrono[0].date,
+    toDate: chrono[N - 1].date,
+    expAll,
     low2,
     high2,
-    statusText: `${N} 期（${chrono[0].date} 至 ${chrono[N - 1].date}）：紅柱代表落在 ±2σ [${low2.toFixed(1)}, ${high2.toFixed(1)}] 以外`
+    expSpec,
+    counts: Array.from({ length: 49 }, (_, i) => allCounts[i + 1]),
+    tests,
+    passCount
+  };
+}
+
+function renderAudit() {
+  const statusBox = document.getElementById("auditStatus");
+  const table = document.getElementById("auditTable");
+  if (!statusBox || !table) return;
+  if (full.length < 5) {
+    statusBox.textContent = full.length ? `需要最少 5 期結果進行隨機檢定；目前 ${full.length} 期。` : "尚未讀取結果。";
+    table.innerHTML = "";
+    auditFreqChartPayload = null;
+    destroyChartBox("auditFreq");
+    return;
+  }
+
+  const active = activeAuditScopes();
+  if (!active.length) {
+    statusBox.textContent = "請至少選擇一個檢定範圍，或按「全選」恢復預設顯示。";
+    table.innerHTML = "";
+    auditFreqChartPayload = null;
+    destroyChartBox("auditFreq");
+    return;
+  }
+
+  const results = active.map(scope => {
+    const shown = scope.limit ? full.slice(0, scope.limit) : full;
+    return { ...scope, ...computeAuditScope(shown) };
+  });
+
+  if (results.length === 1) {
+    const item = results[0];
+    statusBox.textContent = `已檢定 ${item.label}（${item.N} 期：${item.fromDate} 至 ${item.toDate}）：${item.passCount}/${item.tests.length} 項指標符合隨機期望（p ≥ 0.05）。${item.passCount === item.tests.length ? "整體未見系統性偏差。" : "個別項目 p < 0.05 可能是多項檢定下的正常波動。"}${item.expSpec < 5 ? "（較短期數下特別號等期望次數 < 5，χ² 僅作參考）" : ""}`;
+    const head = `<thead><tr><th scope="col">檢定項目</th><th scope="col">統計量</th><th scope="col">p 值</th><th scope="col">結論</th><th scope="col" class="text-start">說明</th></tr></thead>`;
+    const body = item.tests.map(test => {
+      const verdict = test.p < 0.01 ? ["顯著偏離 (p&lt;0.01)", "down"] : test.p < 0.05 ? ["輕微波動 (p&lt;0.05)", "text-warning"] : ["符合隨機", "up"];
+      return `<tr><th scope="row">${test.name}</th><td>${test.stat}</td><td>${test.p.toFixed(4)}</td><td class="${verdict[1]}">${verdict[0]}</td><td class="text-start small text-secondary">${test.note}</td></tr>`;
+    }).join("");
+    table.innerHTML = head + `<tbody>${body}</tbody>`;
+  } else {
+    statusBox.innerHTML = results.map(item =>
+      `<span class="me-3"><span class="audit-scope-swatch" style="--scope-color:${item.border}; --scope-bg:${item.bg}"></span><strong>${item.shortLabel}</strong>（${item.N}期 ${item.fromDate}–${item.toDate}）：${item.passCount}/${item.tests.length} 符合</span>`
+    ).join("");
+    const headCells = results.map(item =>
+      `<th scope="col" style="border-top: 3px solid ${item.border}"><span class="audit-scope-swatch" style="--scope-color:${item.border}; --scope-bg:${item.bg}"></span>${item.shortLabel}<div class="fw-normal small text-secondary">${item.N} 期 · ${item.passCount}/${item.tests.length} 符合</div></th>`
+    ).join("");
+    const testCount = results[0].tests.length;
+    const body = Array.from({ length: testCount }, (_, idx) => {
+      const testName = results[0].tests[idx].name;
+      const cells = results.map(item => {
+        const test = item.tests[idx];
+        const verdict = test.p < 0.01 ? ["顯著偏離", "down"] : test.p < 0.05 ? ["輕微波動", "text-warning"] : ["符合隨機", "up"];
+        return `<td title="${test.note}"><div class="${verdict[1]}">${verdict[0]} <span class="text-secondary fw-normal">(p=${test.p.toFixed(4)})</span></div><div class="small text-secondary">${test.stat}</div><div class="small text-secondary">${test.shortNote}</div></td>`;
+      }).join("");
+      return `<tr><th scope="row" class="text-start">${testName}</th>${cells}</tr>`;
+    }).join("");
+    table.innerHTML = `<thead><tr><th scope="col" class="text-start">檢定項目</th>${headCells}</tr></thead><tbody>${body}</tbody>`;
+  }
+
+  const ref = results[results.length - 1];
+  auditFreqChartPayload = {
+    labels: Array.from({ length: 49 }, (_, i) => String(i + 1)),
+    series: results.map(item => ({
+      key: item.key,
+      limit: item.limit,
+      shortLabel: item.shortLabel,
+      N: item.N,
+      counts: item.counts,
+      exp: item.expAll,
+      low2: item.low2,
+      high2: item.high2,
+      bg: item.bg,
+      border: item.border,
+      order: item.order
+    })),
+    reference: {
+      shortLabel: ref.shortLabel,
+      exp: ref.expAll,
+      low2: ref.low2,
+      high2: ref.high2
+    },
+    statusText: `同一欄疊加顯示 ${results.map(item => `${item.shortLabel}(${item.N}期)`).join(" / ")}；虛線為 ${ref.shortLabel} 理論期望 (${ref.expAll.toFixed(1)}) 與 ±2σ [${ref.low2.toFixed(1)}, ${ref.high2.toFixed(1)}]（點上方按鈕或圖例可隱藏/顯示）`
   };
   renderAuditFreqChart();
 }
