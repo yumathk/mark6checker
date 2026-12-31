@@ -3390,17 +3390,17 @@ function renderAuditFreqChart() {
       order: item.order,
       _auditMeta: item
     }));
+    const expDatasets = payload.series.map(item => ({
+      type: "line",
+      label: `期望 ${item.shortLabel} (${item.exp.toFixed(1)})`,
+      data: payload.labels.map(() => item.exp),
+      borderColor: item.border,
+      borderDash: [6, 4],
+      borderWidth: 1.5,
+      pointRadius: 0,
+      order: 1
+    }));
     const refDatasets = ref ? [
-      {
-        type: "line",
-        label: `理論期望 (${ref.shortLabel}: ${ref.exp.toFixed(1)})`,
-        data: payload.labels.map(() => ref.exp),
-        borderColor: "#ffc107",
-        borderDash: [5, 5],
-        borderWidth: 1.5,
-        pointRadius: 0,
-        order: 1
-      },
       {
         type: "line",
         label: `+2σ (${ref.shortLabel}: ${ref.high2.toFixed(1)})`,
@@ -3426,15 +3426,16 @@ function renderAuditFreqChart() {
       type: "bar",
       data: {
         labels: payload.labels,
-        datasets: [...barDatasets, ...refDatasets]
+        datasets: [...barDatasets, ...expDatasets, ...refDatasets]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { labels: { color: "#dee2e6" } },
+          legend: { labels: { color: "#dee2e6", boxWidth: 18, font: { size: 11 } } },
           tooltip: {
+            filter: ctx => Boolean(ctx.dataset._auditMeta),
             callbacks: {
               title: items => items.length ? `號碼 ${items[0].label}` : "",
               label: ctx => {
@@ -3681,7 +3682,7 @@ function renderAudit() {
       low2: ref.low2,
       high2: ref.high2
     },
-    statusText: `同一欄疊加顯示 ${results.map(item => `${item.shortLabel}(${item.N}期)`).join(" / ")}；虛線為 ${ref.shortLabel} 理論期望 (${ref.expAll.toFixed(1)}) 與 ±2σ [${ref.low2.toFixed(1)}, ${ref.high2.toFixed(1)}]（點上方按鈕或圖例可隱藏/顯示）`
+    statusText: `同一欄疊加顯示 ${results.map(item => `${item.shortLabel}(${item.N}期)`).join(" / ")}；同色長虛線為各窗口理論期望，粉紅細虛線為 ${ref.shortLabel} ±2σ [${ref.low2.toFixed(1)}, ${ref.high2.toFixed(1)}]（點上方按鈕或圖例可隱藏/顯示）`
   };
   renderAuditFreqChart();
 }
